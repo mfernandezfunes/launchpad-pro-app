@@ -1,7 +1,7 @@
 from __future__ import annotations
 import os
 from typing import Optional
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
     QLabel, QSlider, QToolButton, QFileDialog, QMessageBox,
@@ -24,6 +24,12 @@ PROJECT_FILTER = "Proyecto LP Sampler (*.lpsampler)"
 
 
 class MainWindow(QMainWindow):
+    # Señales para pasar eventos de hilos MIDI/audio al hilo de la UI.
+    # Qt las encola automáticamente cuando se emiten desde otro hilo.
+    physical_pad_pressed = pyqtSignal(int)
+    scene_pressed = pyqtSignal(int)
+    playback_finished = pyqtSignal(int)
+
     def __init__(
         self,
         project: Project,
@@ -37,8 +43,13 @@ class MainWindow(QMainWindow):
         self.audio_engine = audio_engine
         self.assignment_mode_active = False
         self._project_path: Optional[str] = None
+        self._dirty = False
 
-        self.setWindowTitle("Launchpad Mini MK2 Sampler")
+        self.physical_pad_pressed.connect(self.on_physical_pad)
+        self.scene_pressed.connect(self.on_bank_changed)
+        self.playback_finished.connect(self._on_playback_finished)
+
+        self._update_title()
         self.resize(720, 520)
         self._build_ui()
         self._build_menu()
@@ -134,25 +145,39 @@ class MainWindow(QMainWindow):
     # ── MIDI ────────────────────────────────────────────────────────────
 
     def _connect_midi(self) -> None:
-        self.midi_engine.set_callback_pad(self.on_physical_pad)
-        self.midi_engine.set_callback_scene(self.on_bank_changed)
-        if self.midi_engine.connect():
-            self.label_status.setText("● Launchpad conectado")
-            self.midi_engine.update_bank_leds(
-                self.project.active_bank,
-                self.project.active_bank_index,
-                self.project.banks,
+        # Los callbacks de rtmidi corren en otro hilo: solo emiten señales.
+        self.midi_engine.set_callback_pad(self.physical_pad_pressed.emit)
+        self.midi_engine.set_callback_scene(self.scene_pressed.emit)
+        self._reconnect_midi()
+
+    def _reconnect_midi(self) -> None:
+        s = self.project.settings
+        try:
+            ok = self.midi_engine.connect(
+                s.midi_input or "Launchpad", s.midi_output or None
             )
+        except Exception:
+            ok = False
+        if ok:
+            self.label_status.setText(f"● Conectado: {self.midi_engine.device_name}")
+            self._refresh_leds()
         else:
             self.label_status.setText("● Sin conexión — abrí Configuración > Ajustes")
             self.show_settings()
+
+    def _refresh_leds(self) -> None:
+        self.midi_engine.update_bank_leds(
+            self.project.active_bank,
+            self.project.active_bank_index,
+            self.project.banks,
+        )
 
     def _show_note(self, pad_id: int) -> None:
         row, col = note_to_pad(pad_id)
         self.label_note.setText(f"Nota: {pad_id}  (R{row+1} C{col+1})")
 
     def on_physical_pad(self, pad_id: int) -> None:
-        """Llamado desde hilo MIDI cuando se presiona un pad físico."""
+        """Pad físico presionado (ya en el hilo de la UI vía señal)."""
         self._show_note(pad_id)
         if self.assignment_mode_active:
             current_config = self.project.active_bank.pads.get(pad_id)
@@ -164,19 +189,31 @@ class MainWindow(QMainWindow):
                     self.midi_engine.set_pad_color(pad_id, new_config.color)
                     row, col = note_to_pad(pad_id)
                     self.grid.set_pad_color(row, col, new_config.color)
+                    self._mark_dirty()
         else:
             config = self.project.active_bank.pads.get(pad_id)
-            if config and os.path.exists(config.audio_file):
-                self.midi_engine.start_blink(pad_id, config.color)
-                self.audio_engine.play(
-                    config.audio_file,
-                    volume=self.project.settings.volume,
-                    mode=self.project.settings.play_mode,
-                    pad_id=pad_id,
-                    on_complete=lambda pid: self.midi_engine.stop_blink(
-                        pid, self.project.active_bank.pads.get(pid, PadConfig("", 0)).color
-                    ),
+            if not config or not config.audio_file:
+                return
+            if not os.path.exists(config.audio_file):
+                self.statusBar().showMessage(
+                    f"Archivo no encontrado: {config.audio_file}", 4000
                 )
+                return
+            started = self.audio_engine.play(
+                config.audio_file,
+                volume=self.project.settings.volume,
+                mode=self.project.settings.play_mode,
+                pad_id=pad_id,
+                on_complete=self.playback_finished.emit,
+                device=self.project.settings.audio_output or None,
+            )
+            if started:
+                self.midi_engine.start_blink(pad_id, config.color)
+
+    def _on_playback_finished(self, pad_id: int) -> None:
+        """Restaura el color estático del pad al terminar el audio."""
+        config = self.project.active_bank.pads.get(pad_id)
+        self.midi_engine.stop_blink(pad_id, config.color if config else 0)
 
     def on_pad_click_ui(self, row: int, col: int) -> None:
         """Selección desde la UI (click en grid)."""
@@ -195,6 +232,7 @@ class MainWindow(QMainWindow):
         row, col = note_to_pad(pad_id)
         self.grid.set_pad_color(row, col, color)
         self.midi_engine.set_pad_color(pad_id, color)
+        self._mark_dirty()
 
     def on_audio_changed(self, pad_id: int, path: str) -> None:
         config = self.project.active_bank.pads.get(pad_id)
@@ -202,16 +240,15 @@ class MainWindow(QMainWindow):
             config.audio_file = path
         else:
             self.project.active_bank.pads[pad_id] = PadConfig(audio_file=path, color=0)
+        self._mark_dirty()
 
     def on_bank_changed(self, index: int) -> None:
         if index < 0 or index >= len(self.project.banks):
             return
         self.project.active_bank_index = index
-        self.bank_selector.setCurrentIndex(index)
+        self.bank_selector.set_active(index)
         self._update_grid_bank()
-        self.midi_engine.update_bank_leds(
-            self.project.active_bank, index, self.project.banks
-        )
+        self._refresh_leds()
 
     def _on_add_bank(self) -> None:
         from ui.bank_selector import BANK_NAMES, MAX_BANKS
@@ -222,10 +259,22 @@ class MainWindow(QMainWindow):
         self.project.banks.append(Bank(name=name))
         self.bank_selector.add_bank(name)
         self.on_bank_changed(count)
+        self._mark_dirty()
 
     def on_settings_changed(self, settings) -> None:
+        old = self.project.settings
+        midi_changed = (settings.midi_input != old.midi_input
+                        or settings.midi_output != old.midi_output)
+        audio_changed = settings.audio_output != old.audio_output
         self.project.settings = settings
-        self.volume_slider.setValue(int(settings.volume * 100))
+        self.volume_slider.blockSignals(True)
+        self.volume_slider.setValue(int(round(settings.volume * 100)))
+        self.volume_slider.blockSignals(False)
+        if audio_changed:
+            self.audio_engine.stop_all()
+        if midi_changed and settings.midi_input:
+            self._reconnect_midi()
+        self._mark_dirty()
 
     def toggle_assignment_mode(self) -> None:
         self.assignment_mode_active = not self.assignment_mode_active
@@ -244,25 +293,46 @@ class MainWindow(QMainWindow):
     # ── Archivo ─────────────────────────────────────────────────────────
 
     def new_project(self) -> None:
-        self.project = Project.new()
-        self._project_path = None
-        self._update_grid_bank()
+        if not self._confirm_discard():
+            return
+        self._load_project_into_ui(Project.new(), None)
 
     def open_project(self) -> None:
         from config.project_file import load_project
+        if not self._confirm_discard():
+            return
         path, _ = QFileDialog.getOpenFileName(self, "Abrir proyecto", "", PROJECT_FILTER)
         if path:
             try:
-                self.project = load_project(path)
-                self._project_path = path
-                self._update_grid_bank()
-                self.midi_engine.update_bank_leds(
-                    self.project.active_bank,
-                    self.project.active_bank_index,
-                    self.project.banks,
-                )
+                project = load_project(path)
             except Exception as e:
                 QMessageBox.critical(self, "Error", f"No se pudo abrir el proyecto:\n{e}")
+                return
+            self._load_project_into_ui(project, path)
+
+    def _load_project_into_ui(self, project: Project, path: Optional[str]) -> None:
+        """Reemplaza el proyecto y sincroniza toda la UI y los LEDs."""
+        old_settings = self.project.settings
+        self.audio_engine.stop_all()
+        self.project = project
+        self._project_path = path
+        self.bank_selector.set_banks(
+            [b.name for b in project.banks], project.active_bank_index
+        )
+        self.settings_panel.set_settings(project.settings)
+        self.volume_slider.blockSignals(True)
+        self.volume_slider.setValue(int(round(project.settings.volume * 100)))
+        self.volume_slider.blockSignals(False)
+        self.config_panel.show_pad(None, None)
+        self._update_grid_bank()
+        s = project.settings
+        if s.midi_input and (s.midi_input != old_settings.midi_input
+                             or s.midi_output != old_settings.midi_output):
+            self._reconnect_midi()
+        else:
+            self._refresh_leds()
+        self._dirty = False
+        self._update_title()
 
     def save_project(self) -> None:
         if self._project_path:
@@ -282,6 +352,8 @@ class MainWindow(QMainWindow):
         try:
             save_project(self.project, path)
             self._project_path = path
+            self._dirty = False
+            self._update_title()
         except Exception as e:
             QMessageBox.critical(self, "Error", f"No se pudo guardar:\n{e}")
 
@@ -298,8 +370,43 @@ class MainWindow(QMainWindow):
 
     def _on_volume_slider(self, value: int) -> None:
         self.project.settings.volume = value / 100.0
+        self.settings_panel.set_volume(value / 100.0)
+        self._mark_dirty()
+
+    def _mark_dirty(self) -> None:
+        if not self._dirty:
+            self._dirty = True
+            self._update_title()
+
+    def _update_title(self) -> None:
+        name = os.path.basename(self._project_path) if self._project_path else "Sin título"
+        mark = " *" if self._dirty else ""
+        self.setWindowTitle(f"{name}{mark} — Launchpad Mini MK2 Sampler")
+
+    def _confirm_discard(self) -> bool:
+        """Pregunta si guardar cambios pendientes. False = cancelar acción."""
+        if not self._dirty:
+            return True
+        answer = QMessageBox.question(
+            self,
+            "Cambios sin guardar",
+            "El proyecto tiene cambios sin guardar. ¿Guardarlos?",
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
+        if answer == QMessageBox.StandardButton.Cancel:
+            return False
+        if answer == QMessageBox.StandardButton.Save:
+            self.save_project()
+            return not self._dirty  # si canceló el diálogo de guardado
+        return True
 
     def closeEvent(self, event) -> None:
+        if not self._confirm_discard():
+            event.ignore()
+            return
         self.audio_engine.stop_all()
         self.midi_engine.disconnect()
         super().closeEvent(event)

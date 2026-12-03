@@ -37,15 +37,15 @@ class PadConfigPanel(QWidget):
 
         layout.addStretch()
 
-    def show_pad(self, pad_id: int, config: Optional[PadConfig]) -> None:
+    def show_pad(self, pad_id: Optional[int], config: Optional[PadConfig]) -> None:
         self._pad_id = pad_id
-        self.label_title.setText(f"Pad {pad_id}")
-        if config:
+        self.label_title.setText(f"Pad {pad_id}" if pad_id is not None else "Seleccioná un pad")
+        if config and config.audio_file:
             import os
             self.label_file.setText(os.path.basename(config.audio_file))
-            self.palette.set_active_color(config.color)
         else:
             self.label_file.setText("Sin audio")
+        self.palette.set_active_color(config.color if config else 0)
 
     def _on_color(self, color: int) -> None:
         if self._pad_id is not None:

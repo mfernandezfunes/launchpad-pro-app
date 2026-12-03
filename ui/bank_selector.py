@@ -27,6 +27,27 @@ class BankSelector(QTabBar):
         self._update_plus_tab()
         self.blockSignals(False)
 
+    def set_banks(self, names: list[str], current: int = 0) -> None:
+        """Reconstruye las pestañas (p. ej. al abrir o crear un proyecto)."""
+        self.blockSignals(True)
+        while self.count():
+            self.removeTab(0)
+        self._bank_count = 0
+        for name in names:
+            self.addTab(name)
+            self._bank_count += 1
+        self._update_plus_tab()
+        if 0 <= current < self._bank_count:
+            self.setCurrentIndex(current)
+        self.blockSignals(False)
+
+    def set_active(self, index: int) -> None:
+        """Selecciona un banco sin emitir señales."""
+        if 0 <= index < self._bank_count:
+            self.blockSignals(True)
+            self.setCurrentIndex(index)
+            self.blockSignals(False)
+
     def _update_plus_tab(self) -> None:
         if self._bank_count < MAX_BANKS:
             self.addTab("+")

@@ -46,3 +46,28 @@ def test_multiple_banks_roundtrip(tmp_path):
     loaded = load_project(path)
     assert len(loaded.banks) == 2
     assert loaded.banks[1].pads[21].audio_file == "/audio/hihat.wav"
+
+
+def test_load_clamps_invalid_active_bank(tmp_path):
+    import json
+    from config.project_file import load_project
+    path = tmp_path / "p.lpsampler"
+    path.write_text(json.dumps({
+        "active_bank_index": 5,
+        "banks": [{"name": "A", "pads": {}}],
+        "settings": {"midi_input": "", "midi_output": "", "audio_output": "",
+                     "volume": 3, "play_mode": "loop"},
+    }), encoding="utf-8")
+    loaded = load_project(path)
+    assert loaded.active_bank_index == 0
+    assert loaded.settings.volume == 1.0
+
+
+def test_non_ascii_paths_roundtrip(tmp_path):
+    from config.project_file import save_project, load_project
+    from models.project import Project, PadConfig
+    p = Project.new()
+    p.banks[0].pads[11] = PadConfig(audio_file="/música/años/ñandú.wav", color=5)
+    path = tmp_path / "p.lpsampler"
+    save_project(p, path)
+    assert load_project(path).banks[0].pads[11].audio_file == "/música/años/ñandú.wav"

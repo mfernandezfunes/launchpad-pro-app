@@ -30,7 +30,7 @@ python main.py
 ## Tests
 
 ```bash
-pytest
+pytest            # en Linux sin pantalla: QT_QPA_PLATFORM=offscreen pytest
 ```
 
 ## Build
@@ -43,6 +43,23 @@ git push origin v1.1.0
 ```
 
 ## Changelog
+
+### v1.2.0
+
+- Fix: los eventos MIDI y el fin de audio llegaban desde hilos secundarios y tocaban la UI directamente (posibles cuelgues/crashes, sobre todo en Modo Asignación) — ahora pasan por señales Qt
+- Fix: polifonía real — disparar un pad ya no corta el audio de los demás (un stream por voz en lugar de `sd.play` global)
+- Fix: condición de carrera al re-disparar un pad que dejaba su estado inconsistente y apagaba el parpadeo del LED
+- Fix: el modo Bucle no se podía detener — ahora presionar el pad de nuevo lo frena
+- Fix: se ignoraba la salida de audio elegida en Ajustes
+- Fix: se ignoraban los puertos MIDI elegidos en Ajustes; cambiarlos ahora reconecta
+- Fix: "Acerca de" mostraba el primer puerto MIDI del sistema en lugar del conectado
+- Fix: mensajes MIDI de menos de 3 bytes (clock, program change) lanzaban excepción
+- Fix: Abrir/Nuevo proyecto no actualizaba las pestañas de bancos, los ajustes ni el volumen
+- Fix: proyectos con `active_bank_index` inválido rompían la app; lectura/escritura en UTF-8 (rutas con ñ/acentos entre Windows y macOS) y guardado atómico
+- Nuevo: aviso de cambios sin guardar (al cerrar, abrir o crear proyecto) y `*` en el título
+- Nuevo: caché de audio decodificado (menor latencia al disparar)
+- Nuevo: en Modo Asignación se puede guardar un pad solo con color
+- Nuevo: workflow de tests en CI; el build de release corre los tests antes de compilar
 
 ### v1.1.0
 

@@ -3,6 +3,14 @@ from unittest.mock import patch, MagicMock, call
 from engine.midi_engine import MidiEngine, pad_to_note, note_to_pad, SCENE_NOTES
 
 
+@pytest.fixture(autouse=True)
+def fake_rtmidi():
+    # Evita depender de un subsistema MIDI real (p. ej. ALSA en CI)
+    with patch("engine.midi_engine.rtmidi.MidiIn"), \
+         patch("engine.midi_engine.rtmidi.MidiOut"):
+        yield
+
+
 def test_pad_to_note_top_left_corner():
     # Fila visual 0 (arriba), col 0 → nota MIDI 81
     assert pad_to_note(0, 0) == 81
@@ -60,3 +68,60 @@ def test_set_pad_color_turns_off_with_0():
     engine._connected = True
     engine.set_pad_color(pad_id=11, color=0)
     mock_out.send_message.assert_called_with([0x90, 11, 0])
+
+
+def _connected_engine():
+    engine = MidiEngine()
+    engine._midi_out = MagicMock()
+    engine._connected = True
+    return engine
+
+
+def test_connect_prefers_configured_port():
+    engine = MidiEngine()
+    ports = ["Launchpad Mini MK2 A", "Launchpad Mini MK2 B"]
+    engine._midi_in.get_ports.return_value = ports
+    engine._midi_out.get_ports.return_value = ports
+    assert engine.connect("Launchpad Mini MK2 B") is True
+    engine._midi_in.open_port.assert_called_with(1)
+    assert engine.device_name == "Launchpad Mini MK2 B"
+
+
+def test_connect_returns_false_without_device():
+    engine = MidiEngine()
+    engine._midi_in.get_ports.return_value = ["otro"]
+    engine._midi_out.get_ports.return_value = ["otro"]
+    assert engine.connect() is False
+    assert engine.device_name == "Sin conexión"
+
+
+def test_short_messages_are_ignored():
+    engine = _connected_engine()
+    cb = MagicMock()
+    engine.set_callback_pad(cb)
+    engine._on_message(([0xC0, 5], 0.0))  # program change (2 bytes)
+    engine._on_message(([0xF8], 0.0))     # clock
+    cb.assert_not_called()
+
+
+def test_grid_note_triggers_pad_callback():
+    engine = _connected_engine()
+    cb = MagicMock()
+    engine.set_callback_pad(cb)
+    engine._on_message(([0x90, 11, 127], 0.0))
+    engine._on_message(([0x90, 19, 127], 0.0))  # columna de escena: ignorada
+    cb.assert_called_once_with(11)
+
+
+def test_scene_cc_triggers_scene_callback():
+    engine = _connected_engine()
+    cb = MagicMock()
+    engine.set_callback_scene(cb)
+    engine._on_message(([0xB0, 106, 127], 0.0))
+    cb.assert_called_once_with(2)
+
+
+def test_send_errors_do_not_raise():
+    engine = _connected_engine()
+    engine._midi_out.send_message.side_effect = RuntimeError("desconectado")
+    engine.set_pad_color(11, 3)  # no debe lanzar

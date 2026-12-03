@@ -27,6 +27,13 @@ jobs:
       - name: Install dependencies
         run: pip install pyinstaller PyQt6 python-rtmidi sounddevice soundfile numpy
 
+      - name: Run tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          pip install -e ".[dev]"
+          pytest -q
+
       - name: Build
         run: pyinstaller launchpad-sampler.spec --noconfirm
 

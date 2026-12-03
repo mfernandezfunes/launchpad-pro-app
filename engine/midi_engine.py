@@ -1,7 +1,6 @@
 from __future__ import annotations
 import logging
 import threading
-import time
 from typing import Callable, Optional
 
 import rtmidi
@@ -33,8 +32,24 @@ def note_to_pad(note: int) -> tuple[int, int]:
 
 
 def list_midi_devices() -> list[str]:
-    midi_in = rtmidi.MidiIn()
-    return midi_in.get_ports()
+    try:
+        midi_in = rtmidi.MidiIn()
+        return midi_in.get_ports()
+    except Exception as e:  # sin subsistema MIDI disponible
+        logger.error("No se pudieron listar dispositivos MIDI: %s", e)
+        return []
+
+
+def _find_port(ports: list[str], name: str) -> Optional[int]:
+    """Busca primero coincidencia exacta y luego parcial (sin mayúsculas)."""
+    if not name:
+        return None
+    if name in ports:
+        return ports.index(name)
+    return next(
+        (i for i, p in enumerate(ports) if name.lower() in p.lower()),
+        None,
+    )
 
 
 class MidiEngine:
@@ -42,37 +57,56 @@ class MidiEngine:
         self._midi_in = rtmidi.MidiIn()
         self._midi_out = rtmidi.MidiOut()
         self._connected = False
+        self._port_name = ""
+        self._lock = threading.Lock()
         self._callback_pad: Optional[Callable[[int], None]] = None
         self._callback_scene: Optional[Callable[[int], None]] = None
-        self._blinks: dict[int, threading.Event] = {}
 
-    def connect(self, device_name: str = "Launchpad") -> bool:
+    def connect(
+        self,
+        device_name: str = "Launchpad",
+        output_name: Optional[str] = None,
+    ) -> bool:
+        """Abre los puertos MIDI. device_name/output_name pueden ser el nombre
+        exacto del puerto (desde Ajustes) o un fragmento ("Launchpad")."""
+        if self._connected:
+            self.disconnect()
         ports_in = self._midi_in.get_ports()
         ports_out = self._midi_out.get_ports()
-        idx_in = next(
-            (i for i, p in enumerate(ports_in) if device_name.lower() in p.lower()),
-            None,
-        )
-        idx_out = next(
-            (i for i, p in enumerate(ports_out) if device_name.lower() in p.lower()),
-            None,
-        )
+        idx_in = _find_port(ports_in, device_name)
+        idx_out = _find_port(ports_out, output_name or device_name)
+        if idx_out is None and output_name:
+            idx_out = _find_port(ports_out, device_name)
         if idx_in is None or idx_out is None:
             logger.warning("Launchpad no encontrado en puertos MIDI")
             return False
-        self._midi_in.open_port(idx_in)
-        self._midi_out.open_port(idx_out)
+        try:
+            self._midi_in.open_port(idx_in)
+            self._midi_out.open_port(idx_out)
+        except Exception as e:
+            logger.error("No se pudo abrir el puerto MIDI: %s", e)
+            self._close_ports()
+            return False
         self._midi_in.set_callback(self._on_message)
         self._connected = True
+        self._port_name = ports_in[idx_in]
         self._init_device()
-        logger.info("Launchpad conectado: %s", ports_in[idx_in])
+        logger.info("Launchpad conectado: %s", self._port_name)
         return True
+
+    def _send(self, message: list[int]) -> None:
+        """Envía un mensaje MIDI de forma segura entre hilos."""
+        if not self._connected:
+            return
+        try:
+            with self._lock:
+                self._midi_out.send_message(message)
+        except Exception as e:
+            logger.error("Error enviando MIDI %s: %s", message, e)
 
     def _init_device(self) -> None:
         """Inicializa el Launchpad: layout Session y flush de buffer."""
-        self._midi_out.send_message(
-            [0xF0] + SYSEX_HEADER_MK2 + [0x22, LAYOUT_SESSION, 0xF7]
-        )
+        self._send([0xF0] + SYSEX_HEADER_MK2 + [0x22, LAYOUT_SESSION, 0xF7])
         self._flush_buttons()
 
     def _flush_buttons(self) -> None:
@@ -83,20 +117,25 @@ class MidiEngine:
                 break
 
     def disconnect(self) -> None:
-        self.stop_all_blinks()
         if self._connected:
             self._reset_device()
+        self._close_ports()
+        self._connected = False
+        self._port_name = ""
+
+    def _close_ports(self) -> None:
+        try:
+            self._midi_in.cancel_callback()
+        except Exception:
+            pass
         if self._midi_in.is_port_open():
             self._midi_in.close_port()
         if self._midi_out.is_port_open():
             self._midi_out.close_port()
-        self._connected = False
 
     def _reset_device(self) -> None:
         """Apaga todos los LEDs al desconectar."""
-        self._midi_out.send_message(
-            [0xF0] + SYSEX_HEADER_MK2 + [0x0E, 0x00, 0xF7]
-        )
+        self._send([0xF0] + SYSEX_HEADER_MK2 + [0x0E, 0x00, 0xF7])
 
     def set_callback_pad(self, callback: Callable[[int], None]) -> None:
         """callback(pad_id: int) llamado al presionar un pad del grid."""
@@ -108,34 +147,20 @@ class MidiEngine:
 
     def set_pad_color(self, pad_id: int, color: int) -> None:
         """Envía color estático a un pad. color=0 apaga."""
-        if not self._connected:
-            return
-        self._midi_out.send_message([0x90, pad_id, color])
+        self._send([0x90, pad_id, color])
 
     def start_blink(self, pad_id: int, color: int) -> None:
         """Hace parpadear un pad usando canal 2 (0x91) del LP Mini MK2."""
-        if not self._connected:
-            return
         self.stop_blink(pad_id)
-        self._midi_out.send_message([0x91, pad_id, color])
+        self._send([0x91, pad_id, color])
 
     def stop_blink(self, pad_id: int, color: int = 0) -> None:
         """Detiene el parpadeo y restaura color estático."""
-        if not self._connected:
-            return
-        self._midi_out.send_message([0x90, pad_id, color])
-
-    def stop_all_blinks(self) -> None:
-        for flag in self._blinks.values():
-            flag.set()
-        self._blinks.clear()
+        self._send([0x90, pad_id, color])
 
     def set_scene_color(self, bank_index: int, color: int) -> None:
         """Envía color a un botón de escena (CC 104-111)."""
-        if not self._connected:
-            return
-        cc = 104 + bank_index
-        self._midi_out.send_message([0xB0, cc, color])
+        self._send([0xB0, 104 + bank_index, color])
 
     def update_bank_leds(self, bank, active_bank_index: int, all_banks: list) -> None:
         """Actualiza todos los LEDs del LP para el banco dado."""
@@ -157,12 +182,12 @@ class MidiEngine:
                 self.set_scene_color(i, color=0)  # apagado
 
     def start_scene_blink(self, bank_index: int, color: int) -> None:
-        cc = 104 + bank_index
-        if self._connected:
-            self._midi_out.send_message([0xB1, cc, color])  # canal 2 = titila
+        self._send([0xB1, 104 + bank_index, color])  # canal 2 = titila
 
     def _on_message(self, message, data=None) -> None:
         msg, _ = message
+        if len(msg) < 3:  # program change, clock, etc.
+            return
         status, note, velocity = msg[0], msg[1], msg[2]
         if velocity == 0:
             return
@@ -184,5 +209,4 @@ class MidiEngine:
     def device_name(self) -> str:
         if not self._connected:
             return "Sin conexión"
-        ports = self._midi_in.get_ports()
-        return ports[0] if ports else "Desconocido"
+        return self._port_name or "Desconocido"

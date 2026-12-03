@@ -71,6 +71,6 @@ class PadConfigDialog(QDialog):
     def get_config(self) -> Optional[PadConfig]:
         if self.result() != QDialog.DialogCode.Accepted:
             return None
-        if not self._audio_path:
+        if not self._audio_path and self._color == 0:
             return None
         return PadConfig(audio_file=self._audio_path, color=self._color)

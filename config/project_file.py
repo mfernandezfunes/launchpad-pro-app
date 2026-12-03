@@ -25,14 +25,18 @@ def save_project(project: Project, path: Path) -> None:
             "play_mode": project.settings.play_mode,
         },
     }
-    Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    path = Path(path)
+    # Escritura atómica: si falla a mitad, no se pierde el archivo anterior
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
 
 
 def load_project(path: Path) -> Project:
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"File not found: {path}")
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     banks = [
         Bank(
             name=b["name"],
@@ -48,14 +52,15 @@ def load_project(path: Path) -> Project:
     ]
     s = data["settings"]
     settings = Settings(
-        midi_input=s["midi_input"],
-        midi_output=s["midi_output"],
-        audio_output=s["audio_output"],
-        volume=s["volume"],
-        play_mode=s["play_mode"],
+        midi_input=s.get("midi_input", ""),
+        midi_output=s.get("midi_output", ""),
+        audio_output=s.get("audio_output", ""),
+        volume=max(0.0, min(1.0, float(s.get("volume", 0.8)))),
+        play_mode=s.get("play_mode", "oneshot"),
     )
-    return Project(
-        banks=banks,
-        settings=settings,
-        active_bank_index=data.get("active_bank_index", 0),
-    )
+    if not banks:
+        raise ValueError("El proyecto no contiene bancos")
+    active = data.get("active_bank_index", 0)
+    if not isinstance(active, int) or not 0 <= active < len(banks):
+        active = 0
+    return Project(banks=banks, settings=settings, active_bank_index=active)
