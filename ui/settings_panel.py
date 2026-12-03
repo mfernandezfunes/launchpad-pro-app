@@ -28,6 +28,8 @@ class SettingsPanel(QWidget):
         self.combo_midi_in = QComboBox()
         self.combo_midi_in.addItems(midi_devices)
         idx = self.combo_midi_in.findText(settings.midi_input)
+        if idx < 0:  # sin preferencia guardada: preseleccionar el Launchpad
+            idx = self.combo_midi_in.findText("Launchpad", Qt.MatchFlag.MatchContains)
         if idx >= 0:
             self.combo_midi_in.setCurrentIndex(idx)
         self.combo_midi_in.currentTextChanged.connect(self._on_change)
@@ -36,6 +38,8 @@ class SettingsPanel(QWidget):
         self.combo_midi_out = QComboBox()
         self.combo_midi_out.addItems(midi_devices)
         idx = self.combo_midi_out.findText(settings.midi_output)
+        if idx < 0:  # sin preferencia guardada: preseleccionar el Launchpad
+            idx = self.combo_midi_out.findText("Launchpad", Qt.MatchFlag.MatchContains)
         if idx >= 0:
             self.combo_midi_out.setCurrentIndex(idx)
         self.combo_midi_out.currentTextChanged.connect(self._on_change)
@@ -63,6 +67,30 @@ class SettingsPanel(QWidget):
 
         layout.addLayout(form)
         layout.addStretch()
+
+    def set_settings(self, settings: Settings) -> None:
+        """Refleja una configuración (p. ej. al abrir un proyecto) sin emitir."""
+        self._settings = settings
+        widgets = (self.combo_midi_in, self.combo_midi_out, self.combo_audio,
+                   self.combo_mode, self.volume_slider)
+        for w in widgets:
+            w.blockSignals(True)
+        for combo, value in ((self.combo_midi_in, settings.midi_input),
+                             (self.combo_midi_out, settings.midi_output),
+                             (self.combo_audio, settings.audio_output)):
+            idx = combo.findText(value)
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
+        self.combo_mode.setCurrentText(MODES.get(settings.play_mode, "Una vez"))
+        self.volume_slider.setValue(int(round(settings.volume * 100)))
+        for w in widgets:
+            w.blockSignals(False)
+
+    def set_volume(self, volume: float) -> None:
+        self.volume_slider.blockSignals(True)
+        self.volume_slider.setValue(int(round(volume * 100)))
+        self.volume_slider.blockSignals(False)
+        self._settings.volume = volume
 
     def _on_change(self) -> None:
         settings = Settings(

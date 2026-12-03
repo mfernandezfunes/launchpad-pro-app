@@ -26,3 +26,14 @@ def test_bank_change_emits_signal(selector, qtbot):
 def test_active_bank_index(selector):
     selector.setCurrentIndex(2)
     assert selector.active_bank == 2
+
+
+def test_set_banks_rebuilds_tabs(selector):
+    selector.set_banks(["A", "B"], current=1)
+    assert selector.count() == 3  # 2 banks + "+"
+    assert selector.active_bank == 1
+
+
+def test_set_banks_full_has_no_plus_tab(selector):
+    selector.set_banks(list("ABCDEFGH"))
+    assert selector.count() == 8

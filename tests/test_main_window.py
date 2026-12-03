@@ -41,3 +41,39 @@ def test_add_bank_and_switch(window):
     window._on_add_bank()
     assert len(window.project.banks) == 2
     assert window.project.active_bank_index == 1
+
+
+def test_load_project_rebuilds_bank_tabs(window):
+    from models.project import PadConfig
+    project = Project.new()
+    project.banks += [Bank(name="B"), Bank(name="C")]
+    project.active_bank_index = 2
+    window._load_project_into_ui(project, "/tmp/x.lpsampler")
+    assert window.bank_selector.count() == 4  # 3 + "+"
+    assert window.bank_selector.active_bank == 2
+    assert window._dirty is False
+    window.audio_engine.stop_all.assert_called()
+
+
+def test_physical_pad_signal_plays_audio(window, qtbot, tmp_path):
+    from models.project import PadConfig
+    wav = tmp_path / "kick.wav"
+    wav.write_bytes(b"x")
+    window.project.active_bank.pads[11] = PadConfig(audio_file=str(wav), color=5)
+    window.audio_engine.play.return_value = True
+    window.physical_pad_pressed.emit(11)
+    window.audio_engine.play.assert_called_once()
+    window.midi_engine.start_blink.assert_called_once_with(11, 5)
+
+
+def test_playback_finished_restores_led(window):
+    from models.project import PadConfig
+    window.project.active_bank.pads[11] = PadConfig(audio_file="/a.wav", color=5)
+    window.playback_finished.emit(11)
+    window.midi_engine.stop_blink.assert_called_with(11, 5)
+
+
+def test_color_change_marks_dirty(window):
+    window.on_color_changed(11, 5)
+    assert window._dirty is True
+    assert "*" in window.windowTitle()
