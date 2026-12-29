@@ -101,3 +101,91 @@ def test_install_update_aborts_if_user_cancels_save(window):
          patch("ui.main_window.updater.launch_replacer") as launch:
         window._install_update(MagicMock(), "/tmp/new.app", "/Apps/X.app")
     launch.assert_not_called()
+
+
+def _window_with_banks(window, names, active=0):
+    from models.project import PadConfig
+    window.project.banks = [Bank(name=n) for n in names]
+    window.project.banks[1].pads[11] = PadConfig(audio_file="/a.wav", color=5)
+    window.project.active_bank_index = active
+    window.bank_selector.set_banks(names, active)
+    return window
+
+
+def test_rename_bank(window):
+    from PyQt6.QtWidgets import QInputDialog
+    with patch.object(QInputDialog, "getText", return_value=("  Batería ", True)):
+        window.rename_bank(0)
+    assert window.project.banks[0].name == "Batería"
+    assert window.bank_selector.tabText(0) == "Batería"
+    assert window._dirty
+
+
+def test_rename_bank_rejects_empty(window):
+    from PyQt6.QtWidgets import QInputDialog, QMessageBox
+    with patch.object(QInputDialog, "getText", return_value=("   ", True)), \
+         patch.object(QMessageBox, "warning") as warn:
+        window.rename_bank(0)
+    warn.assert_called_once()
+    assert window.project.banks[0].name == "A"
+
+
+def test_rename_bank_cancel_keeps_name(window):
+    from PyQt6.QtWidgets import QInputDialog
+    with patch.object(QInputDialog, "getText", return_value=("X", False)):
+        window.rename_bank(0)
+    assert window.project.banks[0].name == "A"
+    assert not window._dirty
+
+
+def test_delete_empty_bank_before_active_shifts_index(window):
+    _window_with_banks(window, ["A", "B", "C"], active=2)
+    window.delete_bank(0)  # vacío: sin confirmación
+    assert [b.name for b in window.project.banks] == ["B", "C"]
+    assert window.project.active_bank_index == 1
+    assert window.bank_selector.active_bank == 1
+    assert window.bank_selector.count() == 3  # 2 + "+"
+
+
+def test_delete_active_bank_stops_audio(window):
+    _window_with_banks(window, ["A", "B", "C"], active=2)
+    window.delete_bank(2)
+    window.audio_engine.stop_all.assert_called()
+    assert window.project.active_bank_index == 1
+
+
+def test_delete_bank_with_pads_asks_confirmation(window):
+    from PyQt6.QtWidgets import QMessageBox
+    _window_with_banks(window, ["A", "B"])
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as q:
+        window.delete_bank(1)
+    q.assert_called_once()
+    assert len(window.project.banks) == 2
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+        window.delete_bank(1)
+    assert [b.name for b in window.project.banks] == ["A"]
+
+
+def test_cannot_delete_last_bank(window):
+    from PyQt6.QtWidgets import QMessageBox
+    with patch.object(QMessageBox, "information") as info:
+        window.delete_bank(0)
+    info.assert_called_once()
+    assert len(window.project.banks) == 1
+
+
+def test_add_after_delete_reuses_letter(window):
+    _window_with_banks(window, ["A", "B", "C"])
+    window.delete_bank(2)
+    window._on_add_bank()
+    assert [b.name for b in window.project.banks] == ["A", "B", "C"]
+
+
+def test_renamed_bank_survives_save_and_load(window, tmp_path):
+    from PyQt6.QtWidgets import QInputDialog
+    from config.project_file import load_project
+    with patch.object(QInputDialog, "getText", return_value=("Voces", True)):
+        window.rename_bank(0)
+    path = tmp_path / "p.lpsampler"
+    window._save_to(str(path))
+    assert load_project(path).banks[0].name == "Voces"
