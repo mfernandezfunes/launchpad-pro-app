@@ -125,3 +125,15 @@ def test_send_errors_do_not_raise():
     engine = _connected_engine()
     engine._midi_out.send_message.side_effect = RuntimeError("desconectado")
     engine.set_pad_color(11, 3)  # no debe lanzar
+
+
+def test_update_bank_leds_turns_off_unused_scene_buttons():
+    from models.project import Bank
+    engine = _connected_engine()
+    banks = [Bank(name="A"), Bank(name="B")]
+    engine.update_bank_leds(banks[0], 0, banks)
+    sent = [c.args[0] for c in engine._midi_out.send_message.call_args_list]
+    # Botones de escena 3-8 (CC 106-111) apagados
+    for cc in range(106, 112):
+        assert [0xB0, cc, 0] in sent
+    assert [0xB1, 104, 3] in sent  # banco activo titila

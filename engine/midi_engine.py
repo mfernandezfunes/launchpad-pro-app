@@ -172,9 +172,13 @@ class MidiEngine:
         # Iluminar pads del banco activo
         for note, pad_config in bank.pads.items():
             self.set_pad_color(note, pad_config.color)
-        # Actualizar botones de escena
-        for i, b in enumerate(all_banks):
-            if i == active_bank_index:
+        # Actualizar botones de escena (los 8: al eliminar un banco, el
+        # botón que quedó sin banco tiene que apagarse)
+        for i in range(len(SCENE_NOTES)):
+            b = all_banks[i] if i < len(all_banks) else None
+            if b is None:
+                self.set_scene_color(i, color=0)
+            elif i == active_bank_index:
                 self.start_scene_blink(i, color=3)  # titila verde
             elif b.pads:
                 self.set_scene_color(i, color=1)  # iluminado fijo bajo

@@ -37,3 +37,55 @@ def test_set_banks_rebuilds_tabs(selector):
 def test_set_banks_full_has_no_plus_tab(selector):
     selector.set_banks(list("ABCDEFGH"))
     assert selector.count() == 8
+
+
+def test_next_bank_name_reuses_free_letter():
+    from ui.bank_selector import next_bank_name
+    assert next_bank_name(["A", "C"]) == "B"
+    assert next_bank_name(["Batería", "FX"]) == "A"
+    assert next_bank_name(list("ABCDEFGH")) == "Banco 9"
+
+
+def test_clean_bank_name():
+    from ui.bank_selector import clean_bank_name, MAX_NAME_LEN
+    assert clean_bank_name("  Batería   1 ") == "Batería 1"
+    assert clean_bank_name("   ") == ""
+    assert len(clean_bank_name("x" * 50)) == MAX_NAME_LEN
+
+
+def test_rename_bank_changes_text(selector):
+    selector.rename_bank(1, "FX")
+    assert selector.tabText(1) == "FX"
+    selector.rename_bank(selector.count() - 1, "no")  # pestaña "+": ignorada
+    assert selector.tabText(selector.count() - 1) == "+"
+
+
+def test_double_click_requests_rename(selector, qtbot):
+    from PyQt6.QtCore import Qt
+    selector.show()
+    with qtbot.waitSignal(selector.rename_requested) as blocker:
+        qtbot.mouseDClick(selector, Qt.MouseButton.LeftButton,
+                          pos=selector.tabRect(2).center())
+    assert blocker.args == [2]
+
+
+def test_context_menu_actions(selector, qtbot):
+    menu = selector.build_context_menu(1)
+    rename, delete = menu.actions()
+    assert delete.isEnabled()
+    with qtbot.waitSignal(selector.delete_requested) as blocker:
+        delete.trigger()
+    assert blocker.args == [1]
+
+
+def test_delete_disabled_with_single_bank(qapp):
+    from ui.bank_selector import BankSelector
+    s = BankSelector(names=["A"])
+    assert not s.build_context_menu(0).actions()[1].isEnabled()
+
+
+def test_add_bank_when_reaching_max(qapp):
+    from ui.bank_selector import BankSelector
+    s = BankSelector(names=list("ABCDEFG"))
+    s.add_bank("H")
+    assert s.count() == 8 and s.tabText(7) == "H"  # sin "+"

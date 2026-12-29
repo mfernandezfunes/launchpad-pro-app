@@ -8,7 +8,7 @@ App de escritorio standalone para configurar el Novation Launchpad Mini MK2 como
 
 - Grid 8x8 con mapeo MIDI correcto al hardware (layout Session, notas 11-88)
 - Paleta de 128 colores oficial Novation con selector curado de 37 colores distinguibles
-- 8 bancos configurables con cambio desde botones de escena del LP
+- Hasta 8 bancos con cambio desde botones de escena del LP; se pueden renombrar (doble clic en la pestaña) y eliminar (clic derecho)
 - Modo asignación para configurar audio y color por pad
 - Indicador de nota MIDI y posición (fila/columna) en barra de estado
 - Modos de reproducción: oneshot, loop, toggle
@@ -49,6 +49,13 @@ git push origin v1.3.0
 El workflow compila macOS y Windows, verifica que la versión dentro del `.exe` y del `.app` sea la correcta y publica el release. Si el tag no coincide con `config/version.py`, el build falla a propósito: si no, la app instalada se creería más vieja y ofrecería actualizar para siempre. En cada PR también se compila y verifica, sin publicar.
 
 ## Changelog
+
+### v1.4.0
+
+- Nuevo: renombrar bancos — doble clic en la pestaña o clic derecho → "Renombrar…" (máx. 20 caracteres; se guarda en el proyecto)
+- Nuevo: eliminar bancos — clic derecho → "Eliminar banco…"; pide confirmación si tiene pads configurados y siempre queda al menos uno. Los bancos siguientes se corren y los botones de escena del LP siguen el nuevo orden
+- Fix: al agregar un banco se usa la primera letra libre (antes podía repetir un nombre)
+- Fix: los botones de escena sin banco se apagan en el Launchpad
 
 ### v1.3.0
 

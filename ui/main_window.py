@@ -6,13 +6,13 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
     QLabel, QSlider, QToolButton, QFileDialog, QMessageBox,
-    QStackedWidget, QStatusBar,
+    QStackedWidget, QStatusBar, QInputDialog,
 )
 from models.project import PadConfig, Bank, Project
 from engine.audio_engine import AudioEngine
 from engine.midi_engine import MidiEngine, pad_to_note, note_to_pad, list_midi_devices
 from ui.pad_grid import PadGrid
-from ui.bank_selector import BankSelector
+from ui.bank_selector import BankSelector, MAX_BANKS, clean_bank_name, next_bank_name
 from ui.pad_config_panel import PadConfigPanel
 from ui.settings_panel import SettingsPanel
 from ui.pad_config_dialog import PadConfigDialog
@@ -74,6 +74,8 @@ class MainWindow(QMainWindow):
         self.bank_selector = BankSelector(names=names)
         self.bank_selector.bank_changed.connect(self.on_bank_changed)
         self.bank_selector.add_bank_requested.connect(self._on_add_bank)
+        self.bank_selector.rename_requested.connect(self.rename_bank)
+        self.bank_selector.delete_requested.connect(self.delete_bank)
         bank_row.addWidget(self.bank_selector, 1)
 
         self.btn_assignment_mode = QToolButton()
@@ -256,14 +258,71 @@ class MainWindow(QMainWindow):
         self._refresh_leds()
 
     def _on_add_bank(self) -> None:
-        from ui.bank_selector import BANK_NAMES, MAX_BANKS
         count = len(self.project.banks)
         if count >= MAX_BANKS:
             return
-        name = BANK_NAMES[count]
+        name = next_bank_name([b.name for b in self.project.banks])
         self.project.banks.append(Bank(name=name))
         self.bank_selector.add_bank(name)
         self.on_bank_changed(count)
+        self._mark_dirty()
+
+    def rename_bank(self, index: int) -> None:
+        if not 0 <= index < len(self.project.banks):
+            return
+        bank = self.project.banks[index]
+        text, ok = QInputDialog.getText(
+            self, "Renombrar banco", "Nombre del banco:", text=bank.name
+        )
+        if not ok:
+            return
+        name = clean_bank_name(text)
+        if not name:
+            QMessageBox.warning(self, "Renombrar banco", "El nombre no puede estar vacío.")
+            return
+        if name == bank.name:
+            return
+        bank.name = name
+        self.bank_selector.rename_bank(index, name)
+        self._mark_dirty()
+
+    def delete_bank(self, index: int) -> None:
+        banks = self.project.banks
+        if not 0 <= index < len(banks):
+            return
+        if len(banks) == 1:
+            QMessageBox.information(
+                self, "Eliminar banco", "El proyecto tiene que tener al menos un banco."
+            )
+            return
+        bank = banks[index]
+        if bank.pads:
+            n = len(bank.pads)
+            answer = QMessageBox.question(
+                self,
+                "Eliminar banco",
+                f"El banco «{bank.name}» tiene {n} pad{'s' if n != 1 else ''} "
+                "configurado" + ("s" if n != 1 else "") + ". ¿Eliminarlo?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+
+        active = self.project.active_bank_index
+        if index == active:
+            # Los pads que suenan son del banco activo: cortarlos
+            self.audio_engine.stop_all()
+        del banks[index]
+        if index < active:
+            active -= 1
+        elif index == active:
+            active = min(index, len(banks) - 1)
+        self.project.active_bank_index = active
+        self.bank_selector.set_banks([b.name for b in banks], active)
+        self.config_panel.show_pad(None, None)
+        self._update_grid_bank()
+        self._refresh_leds()
         self._mark_dirty()
 
     def on_settings_changed(self, settings) -> None:
