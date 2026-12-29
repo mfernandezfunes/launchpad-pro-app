@@ -23,7 +23,7 @@ class AboutDialog(QDialog):
             f"<p><b>Versión:</b> {VERSION}</p>"
             f"<p><b>Controladora:</b> {connected_device}</p>"
             f"<p><b>Desarrollado por:</b> Martin Fernandez Funes</p>"
-            f"<p><b>Teléfono:</b> {PHONE}</p>"
+            f"<p><b>Contacto:</b> {PHONE}</p>"
         )
         # Permite seleccionar y copiar el teléfono
         self.label_info.setTextInteractionFlags(
