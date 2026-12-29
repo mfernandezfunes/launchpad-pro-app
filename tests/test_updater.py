@@ -349,3 +349,26 @@ def test_can_replace_writable_dir(tmp_path):
 
 def test_can_replace_missing_dir(tmp_path):
     assert not updater.can_replace(tmp_path / "no-existe" / "X.exe")
+
+
+def test_pick_newest_release_ignores_latest_flag_order():
+    releases = [  # GitHub los ordena por fecha: un relanzamiento de v1.3.0 queda primero
+        {"tag_name": "v1.3.0"}, {"tag_name": "v1.4.1"},
+        {"tag_name": "v1.5.0", "prerelease": True}, {"tag_name": "v9.0.0", "draft": True},
+        {"tag_name": "nightly"}, {"tag_name": "v1.4.0"},
+    ]
+    assert updater.pick_newest_release(releases)["tag_name"] == "v1.4.1"
+
+
+def test_fetch_latest_release_uses_release_list():
+    import json
+    payload = json.dumps([{"tag_name": "v1.3.0"}, {"tag_name": "v1.4.1"}]).encode()
+    with patch.object(updater, "_open", return_value=_FakeResponse(payload)) as op:
+        assert updater.fetch_latest_release()["tag_name"] == "v1.4.1"
+    assert "/releases?" in op.call_args.args[0]
+
+
+def test_fetch_latest_release_without_releases():
+    with patch.object(updater, "_open", return_value=_FakeResponse(b"[]")):
+        with pytest.raises(UpdateError, match="No hay releases"):
+            updater.fetch_latest_release()

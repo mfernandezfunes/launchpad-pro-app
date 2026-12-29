@@ -33,7 +33,7 @@ from typing import Callable, Optional
 logger = logging.getLogger(__name__)
 
 REPO = "mfernandezfunes/launchpad-pro-app"
-LATEST_RELEASE_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
+RELEASES_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
 RELEASES_PAGE_URL = f"https://github.com/{REPO}/releases"
 USER_AGENT = "launchpad-sampler-updater"
 
@@ -98,10 +98,36 @@ def _open(url: str, timeout: float, accept: str):
     return urllib.request.urlopen(req, timeout=timeout, context=_ssl_context())
 
 
+def pick_newest_release(releases: list[dict]) -> Optional[dict]:
+    """El release publicado de versión más alta.
+
+    No se usa /releases/latest: GitHub puede marcar como "latest" un
+    release viejo si se lo vuelve a publicar (p. ej. al relanzar su build),
+    y la app creería que no hay versiones nuevas.
+    """
+    best, best_version = None, None
+    for rel in releases:
+        if rel.get("draft") or rel.get("prerelease"):
+            continue
+        try:
+            version = parse_version(rel.get("tag_name", ""))
+        except ValueError:
+            continue
+        if best_version is None or version > best_version:
+            best, best_version = rel, version
+    return best
+
+
 def fetch_latest_release(timeout: float = 10.0) -> dict:
     try:
-        with _open(LATEST_RELEASE_URL, timeout, "application/vnd.github+json") as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        with _open(RELEASES_URL, timeout, "application/vnd.github+json") as resp:
+            releases = json.loads(resp.read().decode("utf-8"))
+        newest = pick_newest_release(releases if isinstance(releases, list) else [])
+        if newest is None:
+            raise UpdateError("No hay releases publicados todavía.")
+        return newest
+    except UpdateError:
+        raise
     except urllib.error.HTTPError as e:
         if e.code == 404:
             raise UpdateError("No hay releases publicados todavía.") from e
