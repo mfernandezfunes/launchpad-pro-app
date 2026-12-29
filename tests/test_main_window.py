@@ -77,3 +77,27 @@ def test_color_change_marks_dirty(window):
     window.on_color_changed(11, 5)
     assert window._dirty is True
     assert "*" in window.windowTitle()
+
+
+def test_help_menu_has_check_updates(window):
+    help_menu = [a for a in window.menuBar().actions() if a.text() == "Ayuda"][0].menu()
+    texts = [a.text() for a in help_menu.actions()]
+    assert "Comprobar actualizaciones…" in texts
+
+
+def test_install_update_launches_replacer_and_closes(window):
+    dialog = MagicMock()
+    with patch("ui.main_window.updater.launch_replacer") as launch, \
+         patch.object(window, "close") as close:
+        window._install_update(dialog, "/tmp/new.app", "/Apps/Launchpad Sampler.app")
+    launch.assert_called_once()
+    dialog.mark_installing.assert_called_once()
+    close.assert_called_once()
+
+
+def test_install_update_aborts_if_user_cancels_save(window):
+    window._dirty = True
+    with patch.object(window, "_confirm_discard", return_value=False), \
+         patch("ui.main_window.updater.launch_replacer") as launch:
+        window._install_update(MagicMock(), "/tmp/new.app", "/Apps/X.app")
+    launch.assert_not_called()
