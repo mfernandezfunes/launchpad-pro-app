@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*'
+  # En PRs se compila y verifica, pero no se publica release
+  pull_request:
 
 jobs:
   build:
@@ -24,6 +26,13 @@ jobs:
         with:
           python-version: '3.13'
 
+      # La versión del ejecutable sale de config/version.py. Si el tag no
+      # coincide, la app instalada se creería más vieja y ofrecería
+      # actualizar para siempre: se frena el release.
+      - name: Check tag matches config/version.py
+        if: startsWith(github.ref, 'refs/tags/')
+        run: python scripts/build_info.py --check-tag "${{ github.ref_name }}"
+
       - name: Install dependencies
         run: pip install pyinstaller PyQt6 python-rtmidi sounddevice soundfile numpy certifi
 
@@ -37,9 +46,28 @@ jobs:
       - name: Build
         run: pyinstaller launchpad-sampler.spec --noconfirm
 
+      - name: Verify version in .app
+        if: runner.os == 'macOS'
+        run: |
+          expected=$(python scripts/build_info.py)
+          plist="dist/Launchpad Sampler.app/Contents/Info.plist"
+          short=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$plist")
+          build=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$plist")
+          echo "Info.plist: $short ($build), esperado: $expected"
+          test "$short" = "$expected" && test "$build" = "$expected"
+
+      - name: Verify version in .exe
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $expected = python scripts/build_info.py
+          $info = (Get-Item "dist/Launchpad Sampler.exe").VersionInfo
+          Write-Host "ProductVersion: $($info.ProductVersion), FileVersion: $($info.FileVersion), esperado: $expected"
+          if ($info.ProductVersion -ne $expected -or $info.FileVersion -ne $expected) { exit 1 }
+
       - name: Package macOS
         if: runner.os == 'macOS'
-        run: cd dist && zip -r ../Launchpad-Sampler-macOS.zip "Launchpad Sampler.app"
+        run: cd dist && zip -r -y ../Launchpad-Sampler-macOS.zip "Launchpad Sampler.app"
 
       - name: Package Windows
         if: runner.os == 'Windows'
@@ -53,6 +81,7 @@ jobs:
 
   release:
     needs: build
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -1,5 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 import sys
+
+sys.path.insert(0, os.path.join(SPECPATH, 'scripts'))
+from build_info import APP_NAME, read_version, windows_version_info
+
+VERSION = read_version()
 
 a = Analysis(
     ['main.py'],
@@ -36,6 +42,7 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon='assets/icon.ico' if sys.platform == 'win32' else None,
+    version=windows_version_info(VERSION) if sys.platform == 'win32' else None,
 )
 
 if sys.platform == 'darwin':
@@ -44,4 +51,10 @@ if sys.platform == 'darwin':
         name='Launchpad Sampler.app',
         icon='assets/icon.icns',
         bundle_identifier='com.mfernandezfunes.launchpad-sampler',
+        version=VERSION,  # CFBundleShortVersionString
+        info_plist={
+            'CFBundleVersion': VERSION,
+            'CFBundleName': APP_NAME,
+            'NSHighResolutionCapable': True,
+        },
     )

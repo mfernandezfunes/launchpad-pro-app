@@ -36,12 +36,17 @@ pytest            # en Linux sin pantalla: QT_QPA_PLATFORM=offscreen pytest
 
 ## Build
 
-El workflow de GitHub Actions genera builds para macOS y Windows automáticamente al pushear un tag `v*`:
+Para publicar una versión:
+
+1. Actualizá `__version__` en `config/version.py` (es la única fuente: la usan la app, `pyproject.toml` y los metadatos del `.exe`/`.app`) y mergeá a `main`.
+2. Creá el tag con la **misma** versión:
 
 ```bash
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.3.0
+git push origin v1.3.0
 ```
+
+El workflow compila macOS y Windows, verifica que la versión dentro del `.exe` y del `.app` sea la correcta y publica el release. Si el tag no coincide con `config/version.py`, el build falla a propósito: si no, la app instalada se creería más vieja y ofrecería actualizar para siempre. En cada PR también se compila y verifica, sin publicar.
 
 ## Changelog
 
@@ -49,6 +54,8 @@ git push origin v1.1.0
 
 - Nuevo: **Ayuda → Comprobar actualizaciones…** — consulta el último release, descarga el zip de la plataforma (verificando SHA-256), reemplaza la instalación y reinicia la app. Si se ejecuta desde el código fuente o la carpeta no tiene permiso de escritura, ofrece la descarga manual
 - Fix: "Acerca de" mostraba la versión 1.1.0; ahora la versión sale de una única fuente (`config/version.py`)
+- Nuevo: la versión aparece en Propiedades → Detalles del `.exe` (Windows) y en "Obtener información" del `.app` (macOS)
+- Build: el release falla si el tag no coincide con `config/version.py`; en cada PR se compila y verifica la versión de los ejecutables
 
 ### v1.2.0
 
