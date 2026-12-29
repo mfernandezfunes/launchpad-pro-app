@@ -4,6 +4,8 @@ from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel, QPushButton
 
 from config.version import __version__ as VERSION
 
+PHONE = "+54 11 57481705"
+
 
 class AboutDialog(QDialog):
     def __init__(self, connected_device: str, parent=None) -> None:
@@ -21,6 +23,11 @@ class AboutDialog(QDialog):
             f"<p><b>Versión:</b> {VERSION}</p>"
             f"<p><b>Controladora:</b> {connected_device}</p>"
             f"<p><b>Desarrollado por:</b> Martin Fernandez Funes</p>"
+            f"<p><b>Teléfono:</b> {PHONE}</p>"
+        )
+        # Permite seleccionar y copiar el teléfono
+        self.label_info.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
         self.label_info.setWordWrap(True)
         self.label_info.setAlignment(Qt.AlignmentFlag.AlignCenter)

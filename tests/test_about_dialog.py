@@ -14,3 +14,8 @@ def test_shows_connected_device(qapp):
 def test_shows_no_connection(qapp):
     d = AboutDialog(connected_device="Sin conexión")
     assert "Sin conexión" in d.label_info.text()
+
+
+def test_about_shows_phone(qapp):
+    from ui.about_dialog import AboutDialog
+    assert "+54 11 57481705" in AboutDialog(connected_device="x").label_info.text()
