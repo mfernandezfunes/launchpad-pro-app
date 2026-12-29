@@ -14,6 +14,7 @@ App de escritorio standalone para configurar el Novation Launchpad Mini MK2 como
 - Modos de reproducción: oneshot, loop, toggle
 - Inicialización/reset automático del Launchpad al conectar/desconectar
 - Exportación como .app (macOS) y .exe (Windows) via PyInstaller
+- Actualización desde la app: **Ayuda → Comprobar actualizaciones…** busca el último release en GitHub, descarga el zip del sistema operativo, verifica su SHA-256, reemplaza la app instalada y la vuelve a abrir
 
 ## Instalación
 
@@ -43,6 +44,11 @@ git push origin v1.1.0
 ```
 
 ## Changelog
+
+### v1.3.0
+
+- Nuevo: **Ayuda → Comprobar actualizaciones…** — consulta el último release, descarga el zip de la plataforma (verificando SHA-256), reemplaza la instalación y reinicia la app. Si se ejecuta desde el código fuente o la carpeta no tiene permiso de escritura, ofrece la descarga manual
+- Fix: "Acerca de" mostraba la versión 1.1.0; ahora la versión sale de una única fuente (`config/version.py`)
 
 ### v1.2.0
 

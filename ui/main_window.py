@@ -1,5 +1,6 @@
 from __future__ import annotations
 import os
+from pathlib import Path
 from typing import Optional
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
@@ -16,6 +17,8 @@ from ui.pad_config_panel import PadConfigPanel
 from ui.settings_panel import SettingsPanel
 from ui.pad_config_dialog import PadConfigDialog
 from ui.about_dialog import AboutDialog
+from ui.update_dialog import UpdateDialog
+from engine import updater
 from ui.color_palette import LP_COLORS
 import sounddevice as sd
 
@@ -140,6 +143,8 @@ class MainWindow(QMainWindow):
         m_config.addAction("Ajustes", self.show_settings)
 
         m_help = mb.addMenu("Ayuda")
+        m_help.addAction("Comprobar actualizaciones…", self.check_for_updates)
+        m_help.addSeparator()
         m_help.addAction("Acerca de", self.show_about)
 
     # ── MIDI ────────────────────────────────────────────────────────────
@@ -289,6 +294,29 @@ class MainWindow(QMainWindow):
             parent=self,
         )
         dialog.exec()
+
+    def check_for_updates(self) -> None:
+        dialog = UpdateDialog(parent=self)
+        dialog.install_requested.connect(
+            lambda new_app, installed: self._install_update(dialog, new_app, installed)
+        )
+        dialog.exec()
+
+    def _install_update(self, dialog: UpdateDialog, new_app: str, installed: str) -> None:
+        """Cierra la app y lanza el script que reemplaza la instalación."""
+        if not self._confirm_discard():
+            return
+        try:
+            updater.launch_replacer(
+                Path(new_app), Path(installed), work_dir=dialog.work_dir
+            )
+        except Exception as e:
+            QMessageBox.critical(self, "Actualización", f"No se pudo instalar:\n{e}")
+            return
+        dialog.mark_installing()
+        dialog.reject()
+        self._dirty = False  # ya se guardó o se descartó en _confirm_discard
+        self.close()
 
     # ── Archivo ─────────────────────────────────────────────────────────
 

@@ -25,7 +25,7 @@ jobs:
           python-version: '3.13'
 
       - name: Install dependencies
-        run: pip install pyinstaller PyQt6 python-rtmidi sounddevice soundfile numpy
+        run: pip install pyinstaller PyQt6 python-rtmidi sounddevice soundfile numpy certifi
 
       - name: Run tests
         env:
