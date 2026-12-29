@@ -203,8 +203,9 @@ def test_windows_script_quotes_paths():
     assert ext == ".ps1"
     assert "Wait-Process -Id 1234" in content
     assert "Wait-Process -Id 99" in content
-    assert "C:/tmp/work" in content
-    assert "'C:/Users/O''Neil/Launchpad Sampler.exe'" in content
+    assert str(Path("C:/tmp/work")) in content
+    expected = str(Path("C:/Users/O'Neil/Launchpad Sampler.exe")).replace("'", "''")
+    assert f"'{expected}'" in content
     assert "Start-Process -FilePath $dest" in content
 
 
