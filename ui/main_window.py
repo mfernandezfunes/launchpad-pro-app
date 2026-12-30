@@ -16,6 +16,7 @@ from ui.bank_selector import BankSelector, MAX_BANKS, clean_bank_name, next_bank
 from ui.pad_config_panel import PadConfigPanel
 from ui.settings_panel import SettingsPanel
 from ui.pad_config_dialog import PadConfigDialog
+from ui.startup_animation import StartupAnimation
 from ui.about_dialog import AboutDialog
 from ui.update_dialog import UpdateDialog
 from engine import updater
@@ -47,6 +48,7 @@ class MainWindow(QMainWindow):
         self.assignment_mode_active = False
         self._project_path: Optional[str] = None
         self._dirty = False
+        self._intro: Optional[StartupAnimation] = None
 
         self.physical_pad_pressed.connect(self.on_physical_pad)
         self.scene_pressed.connect(self.on_bank_changed)
@@ -172,7 +174,7 @@ class MainWindow(QMainWindow):
             suffix = "" if model.name.lower() in device.lower() else f" ({model.name})"
             self.label_status.setText(f"● Conectado: {device}{suffix}")
             self._apply_model(model)
-            self._refresh_leds()
+            self._play_intro()
         else:
             self.label_status.setText("● Sin conexión — abrí Configuración > Ajustes")
             self.show_settings()
@@ -182,6 +184,21 @@ class MainWindow(QMainWindow):
         display = model.display_colors()
         self.grid.set_color_palette(display)
         self.config_panel.palette.set_colors(model.palette(), display)
+
+    def _play_intro(self) -> None:
+        """Anillos que salen del centro al conectar; después, los pads del
+        banco. Tocar un pad o cambiar de banco la corta."""
+        self._stop_intro()
+        self._intro = StartupAnimation(self.midi_engine.set_pad_color, self)
+        self._intro.finished.connect(self._refresh_leds)
+        self._intro.start()
+
+    def _stop_intro(self) -> None:
+        intro, self._intro = self._intro, None
+        if intro is not None:
+            intro.finished.disconnect()
+            intro.stop()
+            intro.deleteLater()
 
     def _refresh_leds(self) -> None:
         self.midi_engine.update_bank_leds(
@@ -197,6 +214,9 @@ class MainWindow(QMainWindow):
 
     def on_physical_pad(self, pad_id: int) -> None:
         """Pad físico presionado (ya en el hilo de la UI vía señal)."""
+        if self._intro is not None and self._intro.running:
+            self._stop_intro()
+            self._refresh_leds()
         self._show_note(pad_id)
         if self.assignment_mode_active:
             current_config = self.project.active_bank.pads.get(pad_id)
@@ -268,6 +288,7 @@ class MainWindow(QMainWindow):
     def on_bank_changed(self, index: int) -> None:
         if index < 0 or index >= len(self.project.banks):
             return
+        self._stop_intro()
         self.project.active_bank_index = index
         self.bank_selector.set_active(index)
         self._update_grid_bank()
@@ -510,6 +531,7 @@ class MainWindow(QMainWindow):
         if not self._confirm_discard():
             event.ignore()
             return
+        self._stop_intro()
         self.audio_engine.stop_all()
         self.midi_engine.disconnect()
         super().closeEvent(event)

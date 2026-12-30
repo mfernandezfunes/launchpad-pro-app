@@ -207,3 +207,27 @@ def test_connecting_a_mini_switches_palette_and_status(window):
     # La nota mostrada es la del Mini (fila 0, col 0 = nota 0)
     window._show_note(pad_to_note(0, 0))
     assert window.label_note.text().startswith("Nota: 0 ")
+
+
+def test_connect_plays_intro_then_shows_bank(window, qtbot):
+    from engine.launchpad_models import MINI
+    window.midi_engine.connect.return_value = True
+    window.midi_engine.device_name = "Launchpad Mini"
+    window.midi_engine.model = MINI
+    window.midi_engine.update_bank_leds.reset_mock()
+    window._reconnect_midi()
+    assert window._intro is not None and window._intro.running
+    window.midi_engine.update_bank_leds.assert_not_called()
+    qtbot.waitUntil(lambda: window.midi_engine.update_bank_leds.called, timeout=6000)
+
+
+def test_pad_press_cuts_intro(window):
+    from engine.launchpad_models import MINI
+    window.midi_engine.connect.return_value = True
+    window.midi_engine.device_name = "Launchpad Mini"
+    window.midi_engine.model = MINI
+    window._reconnect_midi()
+    window.midi_engine.update_bank_leds.reset_mock()
+    window.on_physical_pad(11)
+    assert window._intro is None
+    window.midi_engine.update_bank_leds.assert_called_once()

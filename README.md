@@ -10,6 +10,7 @@ App de escritorio standalone para usar un Novation Launchpad (Mini, S, original 
 - Grid 8x8 con el mapeo MIDI de cada modelo
 - Selector de colores según el modelo: 37 colores de la paleta RGB, o los 12 que puede encender el Launchpad Mini (rojo, verde, ámbar, amarillo y naranja)
 - Hasta 8 bancos, que se eligen con los botones redondos 1-8 de arriba; se pueden renombrar (doble clic en la pestaña) y eliminar (clic derecho)
+- Animación de bienvenida al conectar el Launchpad: tres anillos de colores que salen del centro (se corta tocando un pad)
 - Modo asignación para configurar audio y color por pad
 - Indicador de nota MIDI y posición (fila/columna) en barra de estado
 - Modos de reproducción: oneshot, loop, toggle
@@ -57,6 +58,11 @@ Crear el tag a mano sigue funcionando (por ejemplo, para relanzar un release). S
 Si un sistema no compila (por ejemplo, GitHub no consigue un runner de macOS), el release se publica igual con el zip del otro. Para agregar el que falta: Actions → el run del release → **Re-run failed jobs**.
 
 ## Changelog
+
+### v1.6.0
+
+- Nuevo: animación de bienvenida al conectar el Launchpad. Tres ondas salen del centro del grid y cambian de rojo a naranja, amarillo y verde al abrirse; después aparecen los pads del banco. Dura unos 2,6 s y se corta tocando un pad o cambiando de banco
+- Usa solo colores que el Launchpad Mini puede encender, y manda únicamente los pads que cambian, sin pasar los ~400 mensajes por segundo que procesa el Mini
 
 ### v1.5.0
 
