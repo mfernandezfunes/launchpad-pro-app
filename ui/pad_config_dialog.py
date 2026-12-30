@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import (
     QPushButton, QFileDialog, QDialogButtonBox,
 )
 from models.project import PadConfig
+from engine.launchpad_models import pad_label
 from ui.color_palette import ColorPalette
 
 AUDIO_FILTER = "Audio (*.wav *.mp3 *.ogg *.flac)"
@@ -18,16 +19,18 @@ class PadConfigDialog(QDialog):
         pad_id: int,
         current_config: Optional[PadConfig],
         parent=None,
+        colors: Optional[list[int]] = None,
+        display: Optional[dict[int, str]] = None,
     ) -> None:
         super().__init__(parent)
         self._pad_id = pad_id
         self._audio_path: str = current_config.audio_file if current_config else ""
         self._color: int = current_config.color if current_config else 0
-        self.setWindowTitle(f"Configurar Pad {pad_id}")
+        self.setWindowTitle(f"Configurar pad ({pad_label(pad_id)})")
         self.setMinimumWidth(280)
         layout = QVBoxLayout(self)
 
-        layout.addWidget(QLabel(f"<b>Pad {pad_id}</b>"))
+        layout.addWidget(QLabel(f"<b>Pad {pad_label(pad_id)}</b>"))
 
         # Audio
         layout.addWidget(QLabel("Archivo de audio:"))
@@ -42,7 +45,7 @@ class PadConfigDialog(QDialog):
 
         # Color
         layout.addWidget(QLabel("Color del pad:"))
-        self.palette = ColorPalette()
+        self.palette = ColorPalette(colors=colors, display=display)
         self.palette.color_selected.connect(self._on_color)
         if current_config:
             self.palette.set_active_color(current_config.color)

@@ -127,14 +127,14 @@ def test_rename_bank_rejects_empty(window):
          patch.object(QMessageBox, "warning") as warn:
         window.rename_bank(0)
     warn.assert_called_once()
-    assert window.project.banks[0].name == "A"
+    assert window.project.banks[0].name == "Banco 1"
 
 
 def test_rename_bank_cancel_keeps_name(window):
     from PyQt6.QtWidgets import QInputDialog
     with patch.object(QInputDialog, "getText", return_value=("X", False)):
         window.rename_bank(0)
-    assert window.project.banks[0].name == "A"
+    assert window.project.banks[0].name == "Banco 1"
     assert not window._dirty
 
 
@@ -174,11 +174,11 @@ def test_cannot_delete_last_bank(window):
     assert len(window.project.banks) == 1
 
 
-def test_add_after_delete_reuses_letter(window):
-    _window_with_banks(window, ["A", "B", "C"])
+def test_add_after_delete_reuses_number(window):
+    _window_with_banks(window, ["Banco 1", "Banco 2", "Banco 3"])
     window.delete_bank(2)
     window._on_add_bank()
-    assert [b.name for b in window.project.banks] == ["A", "B", "C"]
+    assert [b.name for b in window.project.banks] == ["Banco 1", "Banco 2", "Banco 3"]
 
 
 def test_renamed_bank_survives_save_and_load(window, tmp_path):
@@ -189,3 +189,21 @@ def test_renamed_bank_survives_save_and_load(window, tmp_path):
     path = tmp_path / "p.lpsampler"
     window._save_to(str(path))
     assert load_project(path).banks[0].name == "Voces"
+
+
+def test_connecting_a_mini_switches_palette_and_status(window):
+    from engine.launchpad_models import MINI, pad_to_note
+    from models.project import PadConfig
+    window.project.active_bank.pads[pad_to_note(0, 0)] = PadConfig(audio_file="", color=72)
+    window.midi_engine.connect.return_value = True
+    window.midi_engine.device_name = "Launchpad Mini"
+    window.midi_engine.model = MINI
+    window._reconnect_midi()
+    assert "Launchpad Mini" in window.label_status.text()
+    assert list(window.config_panel.palette.buttons) == MINI.palette()
+    # El grid en pantalla muestra el LED real del Mini (rojo intenso)
+    window._update_grid_bank()
+    assert "#FF0000" in window.grid.buttons[(0, 0)].styleSheet()
+    # La nota mostrada es la del Mini (fila 0, col 0 = nota 0)
+    window._show_note(pad_to_note(0, 0))
+    assert window.label_note.text().startswith("Nota: 0 ")

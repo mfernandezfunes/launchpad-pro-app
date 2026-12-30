@@ -2,18 +2,14 @@ from __future__ import annotations
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QMenu, QTabBar
 
-BANK_NAMES = list("ABCDEFGH")
 MAX_BANKS = 8
 MAX_NAME_LEN = 20
 
 
 def next_bank_name(existing: list[str]) -> str:
-    """Primera letra A-H que no esté en uso (tras borrar el B, el próximo
-    banco nuevo se llama B y no se repite un nombre)."""
+    """"Banco N" con el número del botón (1-8 arriba del Launchpad) que le
+    toca al banco nuevo; si ese nombre ya está usado, el siguiente libre."""
     used = set(existing)
-    for name in BANK_NAMES:
-        if name not in used:
-            return name
     n = len(existing) + 1
     while f"Banco {n}" in used:
         n += 1

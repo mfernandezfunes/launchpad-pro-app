@@ -24,6 +24,13 @@ class PadGrid(QWidget):
                 layout.addWidget(btn, row, col)
                 self.buttons[(row, col)] = btn
 
+    def set_color_palette(self, color_palette: dict[int, str]) -> None:
+        """Cambia cómo se muestran los colores (según el modelo conectado)."""
+        self._color_palette = color_palette
+        for (row, col), btn in self.buttons.items():
+            color = self._current_colors.get((row, col), 0)
+            btn.setStyleSheet(self._pad_style(color, selected=self._selected == (row, col)))
+
     def set_pad_color(self, row: int, col: int, color: int) -> None:
         self._current_colors[(row, col)] = color
         selected = self._selected == (row, col)

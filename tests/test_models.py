@@ -22,7 +22,7 @@ def test_bank_add_pad():
 def test_project_initial_banks():
     project = Project.new()
     assert len(project.banks) == 1
-    assert project.banks[0].name == "A"
+    assert project.banks[0].name == "Banco 1"
 
 
 def test_project_active_bank():

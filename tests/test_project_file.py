@@ -17,7 +17,7 @@ def test_save_and_load_roundtrip(tmp_path, project_with_pads):
     path = tmp_path / "test.lpsampler"
     save_project(project_with_pads, path)
     loaded = load_project(path)
-    assert loaded.banks[0].name == "A"
+    assert loaded.banks[0].name == "Banco 1"
     assert loaded.banks[0].pads[11].audio_file == "/audio/kick.wav"
     assert loaded.banks[0].pads[11].color == 3
     assert loaded.settings.volume == pytest.approx(0.8)
@@ -71,3 +71,15 @@ def test_non_ascii_paths_roundtrip(tmp_path):
     path = tmp_path / "p.lpsampler"
     save_project(p, path)
     assert load_project(path).banks[0].pads[11].audio_file == "/música/años/ñandú.wav"
+
+
+def test_old_letter_bank_names_become_banco_n(tmp_path):
+    from config.project_file import load_project, save_project
+    from models.project import Bank, Project
+    p = Project.new()
+    p.banks = [Bank(name="A"), Bank(name="Batería"), Bank(name="C")]
+    path = tmp_path / "viejo.lpsampler"
+    save_project(p, path)
+    loaded = load_project(path)
+    # A y C eran nombres por defecto; "Batería" lo puso el usuario
+    assert [b.name for b in loaded.banks] == ["Banco 1", "Batería", "Banco 3"]

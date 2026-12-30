@@ -7,28 +7,12 @@ import rtmidi
 
 logger = logging.getLogger(__name__)
 
-# Notas de escena: CC 104-111 (fila superior del LP Mini MK2)
-SCENE_NOTES = list(range(104, 112))
+from engine.launchpad_models import (  # noqa: F401  (re-exportados)
+    RGB, LaunchpadModel, SCENE_CCS, detect_model, note_to_pad, pad_to_note,
+)
 
-# SysEx para Launchpad Mini MK2 (device ID 0x18)
-SYSEX_HEADER_MK2 = [0x00, 0x20, 0x29, 0x02, 0x18]
-LAYOUT_SESSION = 0x00
-LAYOUT_DRUM_RACK = 0x01
-LAYOUT_USER = 0x03
-
-
-def pad_to_note(row: int, col: int) -> int:
-    """Convierte posición visual del grid (row 0=arriba) a nota MIDI."""
-    midi_row = 8 - row  # fila visual 0 → fila MIDI 8 (notas 81-88)
-    return midi_row * 10 + (col + 1)
-
-
-def note_to_pad(note: int) -> tuple[int, int]:
-    """Convierte nota MIDI a posición visual del grid (row 0=arriba)."""
-    midi_row = note // 10
-    col = (note % 10) - 1
-    row = 8 - midi_row
-    return row, col
+# Botones de arriba (1-8) que eligen el banco
+SCENE_NOTES = SCENE_CCS
 
 
 def list_midi_devices() -> list[str]:
@@ -61,6 +45,7 @@ class MidiEngine:
         self._lock = threading.Lock()
         self._callback_pad: Optional[Callable[[int], None]] = None
         self._callback_scene: Optional[Callable[[int], None]] = None
+        self.model: LaunchpadModel = RGB
 
     def connect(
         self,
@@ -90,8 +75,9 @@ class MidiEngine:
         self._midi_in.set_callback(self._on_message)
         self._connected = True
         self._port_name = ports_in[idx_in]
+        self.model = detect_model(self._port_name)
         self._init_device()
-        logger.info("Launchpad conectado: %s", self._port_name)
+        logger.info("Launchpad conectado: %s (%s)", self._port_name, self.model.name)
         return True
 
     def _send(self, message: list[int]) -> None:
@@ -105,8 +91,9 @@ class MidiEngine:
             logger.error("Error enviando MIDI %s: %s", message, e)
 
     def _init_device(self) -> None:
-        """Inicializa el Launchpad: layout Session y flush de buffer."""
-        self._send([0xF0] + SYSEX_HEADER_MK2 + [0x22, LAYOUT_SESSION, 0xF7])
+        """Inicializa el Launchpad y vacía el buffer de eventos."""
+        for message in self.model.init_messages():
+            self._send(message)
         self._flush_buttons()
 
     def _flush_buttons(self) -> None:
@@ -135,7 +122,8 @@ class MidiEngine:
 
     def _reset_device(self) -> None:
         """Apaga todos los LEDs al desconectar."""
-        self._send([0xF0] + SYSEX_HEADER_MK2 + [0x0E, 0x00, 0xF7])
+        for message in self.model.reset_messages():
+            self._send(message)
 
     def set_callback_pad(self, callback: Callable[[int], None]) -> None:
         """callback(pad_id: int) llamado al presionar un pad del grid."""
@@ -147,20 +135,20 @@ class MidiEngine:
 
     def set_pad_color(self, pad_id: int, color: int) -> None:
         """Envía color estático a un pad. color=0 apaga."""
-        self._send([0x90, pad_id, color])
+        self._send(self.model.pad_message(pad_id, color))
 
     def start_blink(self, pad_id: int, color: int) -> None:
-        """Hace parpadear un pad usando canal 2 (0x91) del LP Mini MK2."""
+        """Hace parpadear un pad mientras suena."""
         self.stop_blink(pad_id)
-        self._send([0x91, pad_id, color])
+        self._send(self.model.blink_message(pad_id, color))
 
     def stop_blink(self, pad_id: int, color: int = 0) -> None:
         """Detiene el parpadeo y restaura color estático."""
-        self._send([0x90, pad_id, color])
+        self._send(self.model.pad_message(pad_id, color))
 
-    def set_scene_color(self, bank_index: int, color: int) -> None:
-        """Envía color a un botón de escena (CC 104-111)."""
-        self._send([0xB0, 104 + bank_index, color])
+    def set_bank_button(self, bank_index: int, state: str) -> None:
+        """Botón de banco (1-8 arriba): "off", "used" o "active" (titila)."""
+        self._send(self.model.bank_button_message(bank_index, state))
 
     def update_bank_leds(self, bank, active_bank_index: int, all_banks: list) -> None:
         """Actualiza todos los LEDs del LP para el banco dado."""
@@ -177,16 +165,13 @@ class MidiEngine:
         for i in range(len(SCENE_NOTES)):
             b = all_banks[i] if i < len(all_banks) else None
             if b is None:
-                self.set_scene_color(i, color=0)
+                self.set_bank_button(i, "off")
             elif i == active_bank_index:
-                self.start_scene_blink(i, color=3)  # titila verde
+                self.set_bank_button(i, "active")
             elif b.pads:
-                self.set_scene_color(i, color=1)  # iluminado fijo bajo
+                self.set_bank_button(i, "used")
             else:
-                self.set_scene_color(i, color=0)  # apagado
-
-    def start_scene_blink(self, bank_index: int, color: int) -> None:
-        self._send([0xB1, 104 + bank_index, color])  # canal 2 = titila
+                self.set_bank_button(i, "off")
 
     def _on_message(self, message, data=None) -> None:
         msg, _ = message
@@ -198,12 +183,13 @@ class MidiEngine:
         channel = status & 0x0F
         msg_type = status & 0xF0
         if msg_type == 0x90 and channel == 0:  # note_on canal 1
-            if 11 <= note <= 88 and 1 <= (note % 10) <= 8:  # pad del grid
-                if self._callback_pad:
-                    self._callback_pad(note)
-        elif msg_type == 0xB0:  # control change (botones de escena)
+            # Solo el grid 8x8; los botones de la derecha (A-H) no se usan
+            pad_id = self.model.pad_from_note(note)
+            if pad_id is not None and self._callback_pad:
+                self._callback_pad(pad_id)
+        elif msg_type == 0xB0:  # control change (botones 1-8 de arriba)
             if note in SCENE_NOTES and self._callback_scene:
-                self._callback_scene(note - 104)
+                self._callback_scene(SCENE_NOTES.index(note))
 
     @property
     def connected(self) -> bool:

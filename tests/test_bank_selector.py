@@ -39,11 +39,12 @@ def test_set_banks_full_has_no_plus_tab(selector):
     assert selector.count() == 8
 
 
-def test_next_bank_name_reuses_free_letter():
+def test_next_bank_name_uses_button_number():
     from ui.bank_selector import next_bank_name
-    assert next_bank_name(["A", "C"]) == "B"
-    assert next_bank_name(["Batería", "FX"]) == "A"
-    assert next_bank_name(list("ABCDEFGH")) == "Banco 9"
+    assert next_bank_name(["Banco 1"]) == "Banco 2"
+    assert next_bank_name(["Batería", "FX"]) == "Banco 3"
+    # tras borrar el 2, el nuevo es el 3.º banco pero "Banco 3" ya existe
+    assert next_bank_name(["Banco 1", "Banco 3"]) == "Banco 4"
 
 
 def test_clean_bank_name():

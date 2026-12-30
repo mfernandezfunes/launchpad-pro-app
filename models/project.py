@@ -32,7 +32,7 @@ class Project:
     @classmethod
     def new(cls) -> Project:
         return cls(
-            banks=[Bank(name="A")],
+            banks=[Bank(name="Banco 1")],
             settings=Settings(
                 midi_input="",
                 midi_output="",

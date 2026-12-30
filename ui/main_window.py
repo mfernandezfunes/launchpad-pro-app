@@ -166,11 +166,22 @@ class MainWindow(QMainWindow):
         except Exception:
             ok = False
         if ok:
-            self.label_status.setText(f"● Conectado: {self.midi_engine.device_name}")
+            model = self.midi_engine.model
+            device = self.midi_engine.device_name
+            # El modelo detectado, salvo que ya figure en el nombre del puerto
+            suffix = "" if model.name.lower() in device.lower() else f" ({model.name})"
+            self.label_status.setText(f"● Conectado: {device}{suffix}")
+            self._apply_model(model)
             self._refresh_leds()
         else:
             self.label_status.setText("● Sin conexión — abrí Configuración > Ajustes")
             self.show_settings()
+
+    def _apply_model(self, model) -> None:
+        """Muestra en pantalla los colores que puede encender el modelo."""
+        display = model.display_colors()
+        self.grid.set_color_palette(display)
+        self.config_panel.palette.set_colors(model.palette(), display)
 
     def _refresh_leds(self) -> None:
         self.midi_engine.update_bank_leds(
@@ -181,14 +192,19 @@ class MainWindow(QMainWindow):
 
     def _show_note(self, pad_id: int) -> None:
         row, col = note_to_pad(pad_id)
-        self.label_note.setText(f"Nota: {pad_id}  (R{row+1} C{col+1})")
+        note = self.midi_engine.model.device_note(pad_id)
+        self.label_note.setText(f"Nota: {note}  (R{row+1} C{col+1})")
 
     def on_physical_pad(self, pad_id: int) -> None:
         """Pad físico presionado (ya en el hilo de la UI vía señal)."""
         self._show_note(pad_id)
         if self.assignment_mode_active:
             current_config = self.project.active_bank.pads.get(pad_id)
-            dialog = PadConfigDialog(pad_id=pad_id, current_config=current_config, parent=self)
+            model = self.midi_engine.model
+            dialog = PadConfigDialog(
+                pad_id=pad_id, current_config=current_config, parent=self,
+                colors=model.palette(), display=model.display_colors(),
+            )
             if dialog.exec():
                 new_config = dialog.get_config()
                 if new_config:

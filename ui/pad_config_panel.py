@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QLabel, QPushButton, QFileDialog
 )
 from models.project import PadConfig
+from engine.launchpad_models import pad_label
 from ui.color_palette import ColorPalette
 
 
@@ -39,7 +40,7 @@ class PadConfigPanel(QWidget):
 
     def show_pad(self, pad_id: Optional[int], config: Optional[PadConfig]) -> None:
         self._pad_id = pad_id
-        self.label_title.setText(f"Pad {pad_id}" if pad_id is not None else "Seleccioná un pad")
+        self.label_title.setText(f"Pad {pad_label(pad_id)}" if pad_id is not None else "Seleccioná un pad")
         if config and config.audio_file:
             import os
             self.label_file.setText(os.path.basename(config.audio_file))
