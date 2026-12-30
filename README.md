@@ -50,6 +50,11 @@ El workflow compila macOS y Windows, verifica que la versión dentro del `.exe` 
 
 ## Changelog
 
+### v1.4.1
+
+- Fix: el actualizador elige el release de versión más alta en lugar del marcado como "latest" por GitHub (relanzar el build de una versión vieja podía hacer creer que no había actualizaciones)
+- Build: el release marca como "latest" solo la versión más alta
+
 ### v1.4.0
 
 - Nuevo: renombrar bancos — doble clic en la pestaña o clic derecho → "Renombrar…" (máx. 20 caracteres; se guarda en el proyecto)

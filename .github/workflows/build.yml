@@ -95,3 +95,6 @@ jobs:
         with:
           files: artifacts/**/*.zip
           generate_release_notes: true
+          # "latest" = el de versión más alta, no el último publicado:
+          # relanzar el build de una versión vieja no la vuelve "latest".
+          make_latest: legacy
