@@ -8,8 +8,25 @@ on:
   pull_request:
 
 jobs:
+  # La versión del ejecutable sale de config/version.py. Si el tag no
+  # coincide, la app instalada se creería más vieja y ofrecería actualizar
+  # para siempre: no se compila ni se publica nada.
+  check-version:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tag matches config/version.py
+        run: python3 scripts/build_info.py --check-tag "${{ github.ref_name }}"
+
   build:
+    needs: check-version
+    # En PRs check-version se saltea; en tags tiene que haber pasado
+    if: ${{ always() && (needs.check-version.result == 'success' || needs.check-version.result == 'skipped') }}
     strategy:
+      # Si un sistema falla (p. ej. GitHub no consigue un runner macOS),
+      # el otro sigue y se publica igual
+      fail-fast: false
       matrix:
         include:
           - os: macos-latest
@@ -25,13 +42,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-
-      # La versión del ejecutable sale de config/version.py. Si el tag no
-      # coincide, la app instalada se creería más vieja y ofrecería
-      # actualizar para siempre: se frena el release.
-      - name: Check tag matches config/version.py
-        if: startsWith(github.ref, 'refs/tags/')
-        run: python scripts/build_info.py --check-tag "${{ github.ref_name }}"
 
       - name: Install dependencies
         run: pip install pyinstaller PyQt6 python-rtmidi sounddevice soundfile numpy certifi
@@ -80,8 +90,10 @@ jobs:
           path: ${{ matrix.artifact_name }}
 
   release:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: [check-version, build]
+    # Publica aunque falle un sistema: sale con los zip que se hayan
+    # compilado. Relanzando el job fallido se agrega el que falta.
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/') && needs.check-version.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -90,6 +102,19 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+
+      - name: Check there is something to publish
+        run: |
+          shopt -s globstar nullglob
+          zips=(artifacts/**/*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then
+            echo "::error::No se compiló ningún paquete: no se publica el release."
+            exit 1
+          fi
+          printf 'Se publica: %s\n' "${zips[@]}"
+          if [ ${#zips[@]} -lt 2 ]; then
+            echo "::warning::Falta un paquete. Relanzá el job de build que falló para agregarlo."
+          fi
 
       - uses: softprops/action-gh-release@v2
         with:
