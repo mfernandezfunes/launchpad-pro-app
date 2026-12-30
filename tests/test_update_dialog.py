@@ -65,3 +65,18 @@ def test_about_dialog_shows_current_version(qapp):
 def test_pyproject_version_matches():
     import importlib.metadata
     assert importlib.metadata.version("launchpad-sampler") == __version__
+
+
+def test_translocated_app_explains_move_to_applications(qapp, tmp_path):
+    app = tmp_path / "AppTranslocation" / "ABC" / "d" / "Launchpad Sampler.app"
+    app.mkdir(parents=True)
+    d = UpdateDialog(auto_check=False, installed=app)
+    d.on_check_result(_info())
+    assert "Aplicaciones" in d.label.text()
+    assert d.btn_update.text() == "Descargar manualmente"
+
+
+def test_dialog_is_big_enough_for_notes(qapp):
+    d = UpdateDialog(auto_check=False, installed=Path("/Apps/X.app"))
+    assert d.minimumWidth() >= 560
+    assert d.notes.minimumHeight() >= 180

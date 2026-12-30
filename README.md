@@ -52,11 +52,16 @@ Si un sistema no compila (por ejemplo, GitHub no consigue un runner de macOS), e
 
 ## Changelog
 
+### v1.4.2
+
+- Fix (macOS): el actualizador funciona aunque la app se haya abierto desde Descargas sin moverla. macOS la ejecutaba desde una copia temporal de solo lectura (App Translocation) y decía "No hay permiso de escritura"; ahora reemplaza la app original
+- El diálogo de actualizaciones es más grande y redimensionable: se leen los cambios completos y las rutas largas no se cortan
+- Build: si macOS o Windows no compila, el release se publica igual con el zip disponible (antes, sin runner de macOS no se publicaba tampoco Windows)
+
 ### v1.4.1
 
 - Fix: el actualizador elige el release de versión más alta en lugar del marcado como "latest" por GitHub (relanzar el build de una versión vieja podía hacer creer que no había actualizaciones)
 - Build: el release marca como "latest" solo la versión más alta
-- Build: si macOS o Windows no compila, el release se publica igual con el zip disponible (antes, sin runner de macOS no se publicaba tampoco Windows)
 
 ### v1.4.0
 

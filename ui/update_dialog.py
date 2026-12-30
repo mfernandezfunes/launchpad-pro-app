@@ -5,7 +5,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-from PyQt6.QtCore import QThread, QUrl, pyqtSignal
+from PyQt6.QtCore import QThread, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QDialog, QDialogButtonBox, QLabel, QProgressBar, QPushButton,
@@ -14,6 +14,12 @@ from PyQt6.QtWidgets import (
 
 from config.version import __version__
 from engine import updater
+
+
+def _breakable(path: Path) -> str:
+    """Ruta en HTML que puede partirse en varias líneas (después de cada /)."""
+    import html
+    return html.escape(str(path)).replace("/", "/&#8203;").replace("\\", "\\&#8203;")
 
 
 class _CheckThread(QThread):
@@ -69,7 +75,9 @@ class UpdateDialog(QDialog):
                  auto_check: bool = True) -> None:
         super().__init__(parent)
         self.setWindowTitle("Comprobar actualizaciones")
-        self.setMinimumWidth(420)
+        self.setMinimumSize(560, 360)
+        self.resize(640, 480)
+        self.setSizeGripEnabled(True)
         self._installed = installed if installed is not None else updater.installed_app_path()
         self._info: Optional[updater.UpdateInfo] = None
         self._work_dir: Optional[Path] = None
@@ -81,9 +89,12 @@ class UpdateDialog(QDialog):
         layout = QVBoxLayout(self)
         self.label = QLabel()
         self.label.setWordWrap(True)
+        self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        self.label.setOpenExternalLinks(True)
         layout.addWidget(self.label)
 
         self.notes = QTextBrowser()
+        self.notes.setMinimumHeight(180)
         self.notes.setOpenExternalLinks(True)
         self.notes.setVisible(False)
         layout.addWidget(self.notes)
@@ -141,12 +152,23 @@ class UpdateDialog(QDialog):
                 + "<br><br>La app se está ejecutando desde el código fuente: "
                 "actualizá con <code>git pull</code> o descargá el paquete."
             )
+        elif updater.is_translocated(self._installed):
+            # macOS la abrió desde una copia temporal de solo lectura
+            self.btn_update.setText("Descargar manualmente")
+            self.label.setText(
+                self.label.text()
+                + "<br><br>macOS está ejecutando la app desde una copia "
+                "temporal de solo lectura, así que no puede actualizarse sola."
+                "<br>Para que funcione: cerrá la app, arrastrá "
+                "<b>Launchpad Sampler</b> a la carpeta <b>Aplicaciones</b> "
+                "con el Finder, abrila desde ahí y volvé a comprobar."
+            )
         elif not updater.can_replace(self._installed):
             self.btn_update.setText("Descargar manualmente")
             self.label.setText(
                 self.label.text()
                 + f"<br><br>No hay permiso de escritura en "
-                f"<code>{self._installed.parent}</code>. Descargá el paquete "
+                f"<code>{_breakable(self._installed.parent)}</code>. Descargá el paquete "
                 "y reemplazalo a mano."
             )
         self.btn_update.setVisible(True)
