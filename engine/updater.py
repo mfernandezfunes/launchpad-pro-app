@@ -258,7 +258,7 @@ def is_translocated(app_path: Path) -> bool:
     """True si macOS ejecuta la app desde una copia temporal de solo lectura
     ("App Translocation"): pasa con apps sin firmar abiertas desde la
     carpeta donde se descomprimieron (Descargas), sin moverlas antes."""
-    return "/AppTranslocation/" in str(app_path)
+    return "AppTranslocation" in Path(app_path).parts
 
 
 def translocation_original(app_path: Path) -> Optional[Path]:
