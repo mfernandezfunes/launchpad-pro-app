@@ -189,3 +189,21 @@ def test_renamed_bank_survives_save_and_load(window, tmp_path):
     path = tmp_path / "p.lpsampler"
     window._save_to(str(path))
     assert load_project(path).banks[0].name == "Voces"
+
+
+def test_connecting_a_mini_switches_palette_and_status(window):
+    from engine.launchpad_models import MINI, pad_to_note
+    from models.project import PadConfig
+    window.project.active_bank.pads[pad_to_note(0, 0)] = PadConfig(audio_file="", color=72)
+    window.midi_engine.connect.return_value = True
+    window.midi_engine.device_name = "Launchpad Mini"
+    window.midi_engine.model = MINI
+    window._reconnect_midi()
+    assert "Launchpad Mini" in window.label_status.text()
+    assert list(window.config_panel.palette.buttons) == MINI.palette()
+    # El grid en pantalla muestra el LED real del Mini (rojo intenso)
+    window._update_grid_bank()
+    assert "#FF0000" in window.grid.buttons[(0, 0)].styleSheet()
+    # La nota mostrada es la del Mini (fila 0, col 0 = nota 0)
+    window._show_note(pad_to_note(0, 0))
+    assert window.label_note.text().startswith("Nota: 0 ")

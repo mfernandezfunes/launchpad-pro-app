@@ -1,20 +1,32 @@
-# Launchpad Mini MK2 Sampler
+# Launchpad Mini Sampler
 
-App de escritorio standalone para configurar el Novation Launchpad Mini MK2 como sampler de audio.
+App de escritorio standalone para usar un Novation Launchpad (Mini, S, original o MK2 RGB) como sampler de audio.
 
 ![Novation Launchpad Mini MK2](https://http2.mlstatic.com/D_NQ_NP_2X_674503-MLU72636681781_112023-F.webp)
 
 ## Funcionalidades
 
-- Grid 8x8 con mapeo MIDI correcto al hardware (layout Session, notas 11-88)
-- Paleta de 128 colores oficial Novation con selector curado de 37 colores distinguibles
-- Hasta 8 bancos con cambio desde botones de escena del LP; se pueden renombrar (doble clic en la pestaña) y eliminar (clic derecho)
+- Detecta el modelo de Launchpad por el nombre del puerto MIDI y usa su protocolo (ver [Modelos compatibles](#modelos-compatibles))
+- Grid 8x8 con el mapeo MIDI de cada modelo
+- Selector de colores según el modelo: 37 colores de la paleta RGB, o los 12 que puede encender el Launchpad Mini (rojo, verde, ámbar, amarillo y naranja)
+- Hasta 8 bancos, que se eligen con los botones redondos 1-8 de arriba; se pueden renombrar (doble clic en la pestaña) y eliminar (clic derecho)
 - Modo asignación para configurar audio y color por pad
 - Indicador de nota MIDI y posición (fila/columna) en barra de estado
 - Modos de reproducción: oneshot, loop, toggle
 - Inicialización/reset automático del Launchpad al conectar/desconectar
 - Exportación como .app (macOS) y .exe (Windows) via PyInstaller
 - Actualización desde la app: **Ayuda → Comprobar actualizaciones…** busca el último release en GitHub, descarga el zip del sistema operativo, verifica su SHA-256, reemplaza la app instalada y la vuelve a abrir
+
+## Modelos compatibles
+
+| Modelo | Protocolo | Colores |
+|---|---|---|
+| Launchpad Mini (MK1 / MK2), Launchpad S, Launchpad original | notas 0-119 (16 × fila + columna) | 12: rojo y verde en 4 niveles |
+| Launchpad MK2 (RGB) | notas 11-88, SysEx | 128 (selector de 37) |
+
+Los botones redondos 1-8 de arriba eligen el banco. Los botones A-H de la derecha no se usan por ahora.
+
+Un mismo proyecto funciona en cualquier modelo: cada pad se guarda por su posición y el color se adapta al LED más parecido del modelo conectado.
 
 ## Instalación
 
@@ -45,6 +57,14 @@ Crear el tag a mano sigue funcionando (por ejemplo, para relanzar un release). S
 Si un sistema no compila (por ejemplo, GitHub no consigue un runner de macOS), el release se publica igual con el zip del otro. Para agregar el que falta: Actions → el run del release → **Re-run failed jobs**.
 
 ## Changelog
+
+### v1.5.0
+
+- Nuevo: soporte del **Launchpad Mini** (MK1 / MK2), Launchpad S y Launchpad original. La app detecta el modelo por el nombre del puerto MIDI y usa su mapa de notas, sus colores y su modo de parpadeo. Antes solo hablaba el protocolo del Launchpad RGB: en un Mini los pads no coincidían y los colores no se veían bien
+- El selector de colores y el grid en pantalla muestran los colores que el modelo conectado puede encender
+- Los proyectos existentes se abren igual: cada color se muestra con el LED más parecido
+- El panel y el diálogo del pad muestran su posición (fila, columna); la barra de estado, la nota del modelo conectado
+- Los botones A-H de la derecha se ignoran (en el Mini podían disparar sonidos por error)
 
 ### v1.4.2
 
