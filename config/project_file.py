@@ -60,7 +60,20 @@ def load_project(path: Path) -> Project:
     )
     if not banks:
         raise ValueError("El proyecto no contiene bancos")
+    _rename_letter_banks(banks)
     active = data.get("active_bank_index", 0)
     if not isinstance(active, int) or not 0 <= active < len(banks):
         active = 0
     return Project(banks=banks, settings=settings, active_bank_index=active)
+
+
+def _rename_letter_banks(banks: list[Bank]) -> None:
+    """Hasta la v1.5 los bancos se llamaban A-H por defecto. Ahora llevan el
+    número del botón del Launchpad que los elige: "Banco 1", "Banco 2"...
+    Los nombres puestos a mano no se tocan."""
+    used = {b.name for b in banks}
+    for i, bank in enumerate(banks):
+        new = f"Banco {i + 1}"
+        if len(bank.name) == 1 and bank.name in "ABCDEFGH" and new not in used:
+            bank.name = new
+            used.add(new)

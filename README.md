@@ -65,6 +65,7 @@ Si un sistema no compila (por ejemplo, GitHub no consigue un runner de macOS), e
 - Los proyectos existentes se abren igual: cada color se muestra con el LED más parecido
 - El panel y el diálogo del pad muestran su posición (fila, columna); la barra de estado, la nota del modelo conectado
 - Los botones A-H de la derecha se ignoran (en el Mini podían disparar sonidos por error)
+- Los bancos se llaman "Banco 1", "Banco 2"… como el botón del Launchpad que los elige (antes A, B, C…). Los proyectos viejos se renombran solos al abrirlos; los nombres puestos a mano no cambian
 
 ### v1.4.2
 
