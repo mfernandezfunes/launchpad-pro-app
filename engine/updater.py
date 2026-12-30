@@ -243,11 +243,71 @@ def installed_app_path(platform: str = sys.platform) -> Optional[Path]:
         # .../Launchpad Sampler.app/Contents/MacOS/Launchpad Sampler
         for parent in exe.parents:
             if parent.suffix == ".app":
+                if is_translocated(parent):
+                    # Gatekeeper la ejecuta desde una copia de solo lectura:
+                    # hay que reemplazar la original (p. ej. en Descargas)
+                    return translocation_original(parent) or parent
                 return parent
         return None
     if platform == "win32":
         return exe
     return None
+
+
+def is_translocated(app_path: Path) -> bool:
+    """True si macOS ejecuta la app desde una copia temporal de solo lectura
+    ("App Translocation"): pasa con apps sin firmar abiertas desde la
+    carpeta donde se descomprimieron (Descargas), sin moverlas antes."""
+    return "AppTranslocation" in Path(app_path).parts
+
+
+def translocation_original(app_path: Path) -> Optional[Path]:
+    """Ruta real de una app translocada, o None si no se puede averiguar.
+
+    Usa SecTranslocateCreateOriginalPathForURL (Security.framework,
+    macOS 10.12+), la misma función que usan otros actualizadores."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        import ctypes
+        cf = ctypes.cdll.LoadLibrary(
+            "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        sec = ctypes.cdll.LoadLibrary(
+            "/System/Library/Frameworks/Security.framework/Security")
+        cf.CFURLCreateFromFileSystemRepresentation.restype = ctypes.c_void_p
+        cf.CFURLCreateFromFileSystemRepresentation.argtypes = [
+            ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_bool]
+        cf.CFURLGetFileSystemRepresentation.restype = ctypes.c_bool
+        cf.CFURLGetFileSystemRepresentation.argtypes = [
+            ctypes.c_void_p, ctypes.c_bool, ctypes.c_char_p, ctypes.c_long]
+        cf.CFRelease.argtypes = [ctypes.c_void_p]
+        fn = sec.SecTranslocateCreateOriginalPathForURL
+        fn.restype = ctypes.c_void_p
+        fn.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+
+        raw = os.fsencode(str(app_path))
+        url = cf.CFURLCreateFromFileSystemRepresentation(None, raw, len(raw), True)
+        if not url:
+            return None
+        try:
+            original = fn(url, None)
+        finally:
+            cf.CFRelease(url)
+        if not original:
+            return None
+        try:
+            buf = ctypes.create_string_buffer(4096)
+            if not cf.CFURLGetFileSystemRepresentation(original, True, buf, len(buf)):
+                return None
+        finally:
+            cf.CFRelease(original)
+        path = Path(os.fsdecode(buf.value))
+        if is_translocated(path) or not path.exists():
+            return None
+        return path
+    except Exception as e:  # SPI no disponible o cambió
+        logger.warning("No se pudo resolver la ruta original de la app: %s", e)
+        return None
 
 
 def can_replace(app_path: Path) -> bool:
@@ -256,6 +316,8 @@ def can_replace(app_path: Path) -> bool:
     En Windows os.access() no consulta los permisos reales (ACL) y diría
     que sí en "Program Files": se prueba creando un archivo de verdad.
     """
+    if is_translocated(app_path):
+        return False
     parent = Path(app_path).parent
     try:
         with tempfile.TemporaryFile(dir=parent):

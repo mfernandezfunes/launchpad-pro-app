@@ -48,7 +48,15 @@ git push origin v1.3.0
 
 El workflow compila macOS y Windows, verifica que la versión dentro del `.exe` y del `.app` sea la correcta y publica el release. Si el tag no coincide con `config/version.py`, el build falla a propósito: si no, la app instalada se creería más vieja y ofrecería actualizar para siempre. En cada PR también se compila y verifica, sin publicar.
 
+Si un sistema no compila (por ejemplo, GitHub no consigue un runner de macOS), el release se publica igual con el zip del otro. Para agregar el que falta: Actions → el run del tag → **Re-run failed jobs**.
+
 ## Changelog
+
+### v1.4.2
+
+- Fix (macOS): el actualizador funciona aunque la app se haya abierto desde Descargas sin moverla. macOS la ejecutaba desde una copia temporal de solo lectura (App Translocation) y decía "No hay permiso de escritura"; ahora reemplaza la app original
+- El diálogo de actualizaciones es más grande y redimensionable: se leen los cambios completos y las rutas largas no se cortan
+- Build: si macOS o Windows no compila, el release se publica igual con el zip disponible (antes, sin runner de macOS no se publicaba tampoco Windows)
 
 ### v1.4.1
 

@@ -372,3 +372,36 @@ def test_fetch_latest_release_without_releases():
     with patch.object(updater, "_open", return_value=_FakeResponse(b"[]")):
         with pytest.raises(UpdateError, match="No hay releases"):
             updater.fetch_latest_release()
+
+
+def test_translocated_app_resolves_original(monkeypatch, tmp_path):
+    original = tmp_path / "Downloads" / "Launchpad Sampler.app"
+    original.mkdir(parents=True)
+    trans = tmp_path / "private/var/folders/gz/T/AppTranslocation/ABC/d/Launchpad Sampler.app"
+    exe = trans / "Contents" / "MacOS" / "Launchpad Sampler"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(exe))
+    monkeypatch.setattr(updater, "translocation_original", lambda p: original)
+    assert updater.installed_app_path("darwin") == original
+
+
+def test_translocated_app_unresolved_cannot_replace(monkeypatch, tmp_path):
+    trans = tmp_path / "AppTranslocation" / "ABC" / "d" / "Launchpad Sampler.app"
+    exe = trans / "Contents" / "MacOS" / "Launchpad Sampler"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(exe))
+    monkeypatch.setattr(updater, "translocation_original", lambda p: None)
+    app = updater.installed_app_path("darwin")
+    assert updater.is_translocated(app)
+    # aunque la carpeta sea escribible, una app translocada no se reemplaza
+    assert not updater.can_replace(app)
+
+
+def test_translocation_original_off_mac_is_none(tmp_path):
+    if sys.platform == "darwin":
+        pytest.skip("solo fuera de macOS")
+    assert updater.translocation_original(tmp_path / "X.app") is None
