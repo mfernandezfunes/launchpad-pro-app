@@ -36,19 +36,13 @@ pytest            # en Linux sin pantalla: QT_QPA_PLATFORM=offscreen pytest
 
 ## Build
 
-Para publicar una versión:
+Para publicar una versión, actualizá `__version__` en `config/version.py` en el PR (es la única fuente: la usan la app, `pyproject.toml` y los metadatos del `.exe`/`.app`) y mergealo a `main`. **El release se crea solo**: el workflow ve que esa versión todavía no tiene tag, compila macOS y Windows, verifica que la versión dentro del `.exe` y del `.app` sea la correcta, y publica el release creando el tag `vX.Y.Z`. Si el PR no cambia la versión, no se publica nada.
 
-1. Actualizá `__version__` en `config/version.py` (es la única fuente: la usan la app, `pyproject.toml` y los metadatos del `.exe`/`.app`) y mergeá a `main`.
-2. Creá el tag con la **misma** versión:
+En cada PR también se compila y verifica, sin publicar.
 
-```bash
-git tag v1.3.0
-git push origin v1.3.0
-```
+Crear el tag a mano sigue funcionando (por ejemplo, para relanzar un release). Si el tag no coincide con `config/version.py`, el build falla a propósito: si no, la app instalada se creería más vieja y ofrecería actualizar para siempre.
 
-El workflow compila macOS y Windows, verifica que la versión dentro del `.exe` y del `.app` sea la correcta y publica el release. Si el tag no coincide con `config/version.py`, el build falla a propósito: si no, la app instalada se creería más vieja y ofrecería actualizar para siempre. En cada PR también se compila y verifica, sin publicar.
-
-Si un sistema no compila (por ejemplo, GitHub no consigue un runner de macOS), el release se publica igual con el zip del otro. Para agregar el que falta: Actions → el run del tag → **Re-run failed jobs**.
+Si un sistema no compila (por ejemplo, GitHub no consigue un runner de macOS), el release se publica igual con el zip del otro. Para agregar el que falta: Actions → el run del release → **Re-run failed jobs**.
 
 ## Changelog
 
@@ -56,6 +50,7 @@ Si un sistema no compila (por ejemplo, GitHub no consigue un runner de macOS), e
 
 - Fix (macOS): el actualizador funciona aunque la app se haya abierto desde Descargas sin moverla. macOS la ejecutaba desde una copia temporal de solo lectura (App Translocation) y decía "No hay permiso de escritura"; ahora reemplaza la app original
 - El diálogo de actualizaciones es más grande y redimensionable: se leen los cambios completos y las rutas largas no se cortan
+- Build: el release se crea solo al mergear a `main` un cambio de versión (ya no hace falta crear el tag a mano)
 - Build: si macOS o Windows no compila, el release se publica igual con el zip disponible (antes, sin runner de macOS no se publicaba tampoco Windows)
 
 ### v1.4.1

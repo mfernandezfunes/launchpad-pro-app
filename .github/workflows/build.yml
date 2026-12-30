@@ -2,27 +2,57 @@ name: Build & Release
 
 on:
   push:
+    # Al mergear a main: si config/version.py tiene una versión que todavía
+    # no tiene tag, se publica el release (y se crea el tag) solo.
+    branches:
+      - main
+    # Crear el tag a mano sigue funcionando (p. ej. para relanzar)
     tags:
       - 'v*'
   # En PRs se compila y verifica, pero no se publica release
   pull_request:
 
 jobs:
-  # La versión del ejecutable sale de config/version.py. Si el tag no
-  # coincide, la app instalada se creería más vieja y ofrecería actualizar
-  # para siempre: no se compila ni se publica nada.
-  check-version:
-    if: startsWith(github.ref, 'refs/tags/')
+  # Decide qué se publica. La versión del ejecutable sale de
+  # config/version.py y el tag tiene que coincidir: si no, la app instalada
+  # se creería más vieja y ofrecería actualizar para siempre.
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.decide.outputs.tag }}
+      publish: ${{ steps.decide.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check tag matches config/version.py
-        run: python3 scripts/build_info.py --check-tag "${{ github.ref_name }}"
+      - name: Decide tag and whether to publish
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          tag="v$(python3 scripts/build_info.py)"
+          publish=false
+          if [ "$REF_TYPE" = "tag" ]; then
+            # Tag creado a mano: tiene que coincidir con la versión
+            python3 scripts/build_info.py --check-tag "$REF_NAME"
+            tag="$REF_NAME"
+            publish=true
+          elif [ "$EVENT" = "push" ]; then
+            # Merge a main: publicar solo si esta versión no tiene tag todavía
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              echo "$tag ya existe: no se publica nada nuevo."
+            else
+              echo "$tag no existe: se compila y se publica."
+              publish=true
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
   build:
-    needs: check-version
-    # En PRs check-version se saltea; en tags tiene que haber pasado
-    if: ${{ always() && (needs.check-version.result == 'success' || needs.check-version.result == 'skipped') }}
+    needs: version
+    # En PRs siempre se compila (sin publicar); en main solo si hay versión nueva
+    if: ${{ github.event_name == 'pull_request' || needs.version.outputs.publish == 'true' }}
     strategy:
       # Si un sistema falla (p. ej. GitHub no consigue un runner macOS),
       # el otro sigue y se publica igual
@@ -90,10 +120,10 @@ jobs:
           path: ${{ matrix.artifact_name }}
 
   release:
-    needs: [check-version, build]
+    needs: [version, build]
     # Publica aunque falle un sistema: sale con los zip que se hayan
     # compilado. Relanzando el job fallido se agrega el que falta.
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/') && needs.check-version.result == 'success' }}
+    if: ${{ always() && needs.version.result == 'success' && needs.version.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -118,6 +148,10 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
+          # Si el tag no existe (merge a main), se crea en este commit
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ needs.version.outputs.tag }}
           files: artifacts/**/*.zip
           generate_release_notes: true
           # "latest" = el de versión más alta, no el último publicado:
