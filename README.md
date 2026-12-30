@@ -63,6 +63,7 @@ Si un sistema no compila (por ejemplo, GitHub no consigue un runner de macOS), e
 
 - Nuevo: animación de bienvenida al conectar el Launchpad. Tres ondas salen del centro del grid y cambian de rojo a naranja, amarillo y verde al abrirse; después aparecen los pads del banco. Dura unos 2,6 s y se corta tocando un pad o cambiando de banco
 - Usa solo colores que el Launchpad Mini puede encender, y manda únicamente los pads que cambian, sin pasar los ~400 mensajes por segundo que procesa el Mini
+- CI: actions actualizadas a versiones con Node 24 (GitHub dejó de dar soporte a Node 20)
 
 ### v1.5.0
 
