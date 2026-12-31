@@ -122,6 +122,29 @@ class SettingsPanel(QWidget):
         for w in widgets:
             w.blockSignals(False)
 
+    def set_midi_devices(self, devices: list[str]) -> None:
+        """Actualiza las listas MIDI (al enchufar o desenchufar el Launchpad)
+        sin perder la selección ni emitir cambios."""
+        for combo, saved in ((self.combo_midi_in, self._settings.midi_input),
+                             (self.combo_midi_out, self._settings.midi_output)):
+            current = combo.currentText()
+            items = [combo.itemText(i) for i in range(combo.count())]
+            if items == devices:
+                continue
+            combo.blockSignals(True)
+            combo.clear()
+            combo.addItems(devices)
+            for wanted in (current, saved):
+                idx = combo.findText(wanted) if wanted else -1
+                if idx >= 0:
+                    break
+            else:
+                idx = combo.findText("Launchpad", Qt.MatchFlag.MatchContains)
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
+            _fit_combo(combo)
+            combo.blockSignals(False)
+
     def set_volume(self, volume: float) -> None:
         self.volume_slider.blockSignals(True)
         self.volume_slider.setValue(int(round(volume * 100)))

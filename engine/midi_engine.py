@@ -1,5 +1,6 @@
 from __future__ import annotations
 import logging
+import re
 import threading
 from typing import Callable, Optional
 
@@ -24,16 +25,29 @@ def list_midi_devices() -> list[str]:
         return []
 
 
+def _base_name(port: str) -> str:
+    """Nombre del puerto sin el número que agrega el sistema, que puede
+    cambiar al reenchufar: "Launchpad Mini 0" → "launchpad mini" (Windows,
+    macOS); "Launchpad Mini:Launchpad Mini MIDI 1 20:0" (Linux) también."""
+    return re.sub(r"(\s+\d+(:\d+)?)+$", "", port).strip().lower()
+
+
 def _find_port(ports: list[str], name: str) -> Optional[int]:
-    """Busca primero coincidencia exacta y luego parcial (sin mayúsculas)."""
+    """Busca la coincidencia exacta; si no, parcial (sin mayúsculas); si no,
+    el mismo dispositivo con otro número (al reenchufarlo en Windows,
+    "Launchpad Mini 0" puede volver como "Launchpad Mini 1")."""
     if not name:
         return None
     if name in ports:
         return ports.index(name)
-    return next(
+    partial = next(
         (i for i, p in enumerate(ports) if name.lower() in p.lower()),
         None,
     )
+    if partial is not None:
+        return partial
+    base = _base_name(name)
+    return next((i for i, p in enumerate(ports) if _base_name(p) == base), None)
 
 
 class MidiEngine:
@@ -80,6 +94,36 @@ class MidiEngine:
         logger.info("Launchpad conectado: %s (%s)", self._port_name, self.model.name)
         return True
 
+    def can_connect(self, device_name: str = "Launchpad",
+                    output_name: Optional[str] = None) -> bool:
+        """True si connect() encontraría los puertos (sin abrirlos)."""
+        try:
+            ports_in = self._midi_in.get_ports()
+            ports_out = self._midi_out.get_ports()
+        except Exception:
+            return False
+        has_out = (_find_port(ports_out, output_name or device_name) is not None
+                   or (bool(output_name) and _find_port(ports_out, device_name) is not None))
+        return _find_port(ports_in, device_name) is not None and has_out
+
+    def is_device_present(self) -> bool:
+        """True si el puerto conectado sigue en la lista del sistema (si se
+        desenchufó el Launchpad, desaparece)."""
+        if not self._connected:
+            return False
+        try:
+            ports = self._midi_in.get_ports()
+        except Exception:
+            return False
+        base = _base_name(self._port_name)
+        return any(p == self._port_name or _base_name(p) == base for p in ports)
+
+    def mark_lost(self) -> None:
+        """El Launchpad se desenchufó: cierra los puertos sin mandarle nada."""
+        self._close_ports()
+        self._connected = False
+        self._port_name = ""
+
     def _send(self, message: list[int]) -> None:
         """Envía un mensaje MIDI de forma segura entre hilos."""
         if not self._connected:
@@ -115,10 +159,13 @@ class MidiEngine:
             self._midi_in.cancel_callback()
         except Exception:
             pass
-        if self._midi_in.is_port_open():
-            self._midi_in.close_port()
-        if self._midi_out.is_port_open():
-            self._midi_out.close_port()
+        # Con el Launchpad desenchufado, cerrar puede fallar: no importa
+        for port in (self._midi_in, self._midi_out):
+            try:
+                if port.is_port_open():
+                    port.close_port()
+            except Exception as e:
+                logger.warning("No se pudo cerrar el puerto MIDI: %s", e)
 
     def _reset_device(self) -> None:
         """Apaga todos los LEDs al desconectar."""

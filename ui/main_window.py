@@ -2,7 +2,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Optional
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
     QLabel, QSlider, QToolButton, QFileDialog, QMessageBox,
@@ -22,6 +22,9 @@ from ui.update_dialog import UpdateDialog
 from engine import updater
 from ui.color_palette import LP_COLORS
 import sounddevice as sd
+
+# Cada cuánto se revisa si el Launchpad se desenchufó o se volvió a enchufar
+MIDI_WATCH_MS = 2000
 
 
 PROJECT_FILTER = "Proyecto LP Sampler (*.lpsampler)"
@@ -159,8 +162,28 @@ class MainWindow(QMainWindow):
         self.midi_engine.set_callback_pad(self.physical_pad_pressed.emit)
         self.midi_engine.set_callback_scene(self.scene_pressed.emit)
         self._reconnect_midi()
+        # Detecta cuando se desenchufa o se vuelve a enchufar el Launchpad
+        self._midi_watch = QTimer(self)
+        self._midi_watch.setInterval(MIDI_WATCH_MS)
+        self._midi_watch.timeout.connect(self._check_midi_connection)
+        self._midi_watch.start()
 
-    def _reconnect_midi(self) -> None:
+    def _check_midi_connection(self) -> None:
+        engine = self.midi_engine
+        s = self.project.settings
+        if engine.connected:
+            if not engine.is_device_present():
+                self._stop_intro()
+                engine.mark_lost()
+                self.label_status.setText(
+                    "● Launchpad desconectado — volvé a enchufarlo y se conecta solo"
+                )
+                self.settings_panel.set_midi_devices(list_midi_devices())
+        elif engine.can_connect(s.midi_input or "Launchpad", s.midi_output or None):
+            self.settings_panel.set_midi_devices(list_midi_devices())
+            self._reconnect_midi(interactive=False)
+
+    def _reconnect_midi(self, interactive: bool = True) -> None:
         s = self.project.settings
         try:
             ok = self.midi_engine.connect(
@@ -178,7 +201,8 @@ class MainWindow(QMainWindow):
             self._play_intro()
         else:
             self.label_status.setText("● Sin conexión — abrí Configuración > Ajustes")
-            self.show_settings()
+            if interactive:
+                self.show_settings()
 
     def _apply_model(self, model) -> None:
         """Muestra en pantalla los colores que puede encender el modelo."""
