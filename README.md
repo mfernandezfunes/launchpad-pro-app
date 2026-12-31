@@ -59,6 +59,12 @@ Si un sistema no compila (por ejemplo, GitHub no consigue un runner de macOS), e
 
 ## Changelog
 
+### v1.6.1
+
+- Ajustes más prolijos: las etiquetas van arriba de cada lista, agrupadas en "Launchpad (MIDI)" y "Audio", y las listas usan todo el ancho del panel. Los nombres largos de Windows (p. ej. "Asignador de sonido Microsoft - Output") ya no se cortan en "Asignador d"; la lista desplegable es tan ancha como el nombre más largo y el nombre completo aparece al pasar el mouse
+- Fix: en modo asignación, tocar varias veces un pad del Launchpad abría una ventana por cada toque y se acumulaban. Ahora hay una sola; si ya está abierta, se trae al frente
+- Fix: si con la ventana del pad abierta se cambiaba de banco con los botones 1-8, al guardar el pad quedaba en el banco nuevo. Ahora se guarda en el banco donde se abrió
+
 ### v1.6.0
 
 - Nuevo: animación de bienvenida al conectar el Launchpad. Tres ondas salen del centro del grid y cambian de rojo a naranja, amarillo y verde al abrirse; después aparecen los pads del banco. Dura unos 2,6 s y se corta tocando un pad o cambiando de banco

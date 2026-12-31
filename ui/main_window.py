@@ -49,13 +49,14 @@ class MainWindow(QMainWindow):
         self._project_path: Optional[str] = None
         self._dirty = False
         self._intro: Optional[StartupAnimation] = None
+        self._pad_dialog: Optional[PadConfigDialog] = None
 
         self.physical_pad_pressed.connect(self.on_physical_pad)
         self.scene_pressed.connect(self.on_bank_changed)
         self.playback_finished.connect(self._on_playback_finished)
 
         self._update_title()
-        self.resize(720, 520)
+        self.resize(800, 540)
         self._build_ui()
         self._build_menu()
         self._connect_midi()
@@ -95,8 +96,8 @@ class MainWindow(QMainWindow):
 
         # Panel derecho apilado: config pad / ajustes
         self.stack_panel = QStackedWidget()
-        self.stack_panel.setMinimumWidth(200)
-        self.stack_panel.setMaximumWidth(240)
+        self.stack_panel.setMinimumWidth(240)
+        self.stack_panel.setMaximumWidth(300)
 
         self.config_panel = PadConfigPanel()
         self.config_panel.color_changed.connect(self.on_color_changed)
@@ -219,19 +220,32 @@ class MainWindow(QMainWindow):
             self._refresh_leds()
         self._show_note(pad_id)
         if self.assignment_mode_active:
-            current_config = self.project.active_bank.pads.get(pad_id)
+            if self._pad_dialog is not None:
+                # Ya hay una ventana abierta: las pulsaciones siguen llegando
+                # mientras espera (exec), así que no se abre otra encima.
+                self._pad_dialog.raise_()
+                self._pad_dialog.activateWindow()
+                return
+            bank = self.project.active_bank  # se guarda acá aunque se cambie de banco
+            current_config = bank.pads.get(pad_id)
             model = self.midi_engine.model
             dialog = PadConfigDialog(
                 pad_id=pad_id, current_config=current_config, parent=self,
                 colors=model.palette(), display=model.display_colors(),
             )
-            if dialog.exec():
+            self._pad_dialog = dialog
+            try:
+                accepted = dialog.exec()
+            finally:
+                self._pad_dialog = None
+            if accepted:
                 new_config = dialog.get_config()
                 if new_config:
-                    self.project.active_bank.pads[pad_id] = new_config
-                    self.midi_engine.set_pad_color(pad_id, new_config.color)
-                    row, col = note_to_pad(pad_id)
-                    self.grid.set_pad_color(row, col, new_config.color)
+                    bank.pads[pad_id] = new_config
+                    if bank is self.project.active_bank:
+                        self.midi_engine.set_pad_color(pad_id, new_config.color)
+                        row, col = note_to_pad(pad_id)
+                        self.grid.set_pad_color(row, col, new_config.color)
                     self._mark_dirty()
         else:
             config = self.project.active_bank.pads.get(pad_id)
