@@ -1,8 +1,9 @@
 from __future__ import annotations
+import logging
 import os
 from pathlib import Path
 from typing import Optional
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
     QLabel, QSlider, QToolButton, QFileDialog, QMessageBox,
@@ -20,8 +21,12 @@ from ui.startup_animation import StartupAnimation
 from ui.about_dialog import AboutDialog
 from ui.update_dialog import UpdateDialog
 from engine import updater
+from config.version import __version__
 from ui.color_palette import LP_COLORS
 import sounddevice as sd
+
+# Cada cuánto se revisa si el Launchpad se desenchufó o se volvió a enchufar
+MIDI_WATCH_MS = 2000
 
 
 PROJECT_FILTER = "Proyecto LP Sampler (*.lpsampler)"
@@ -159,8 +164,28 @@ class MainWindow(QMainWindow):
         self.midi_engine.set_callback_pad(self.physical_pad_pressed.emit)
         self.midi_engine.set_callback_scene(self.scene_pressed.emit)
         self._reconnect_midi()
+        # Detecta cuando se desenchufa o se vuelve a enchufar el Launchpad
+        self._midi_watch = QTimer(self)
+        self._midi_watch.setInterval(MIDI_WATCH_MS)
+        self._midi_watch.timeout.connect(self._check_midi_connection)
+        self._midi_watch.start()
 
-    def _reconnect_midi(self) -> None:
+    def _check_midi_connection(self) -> None:
+        engine = self.midi_engine
+        s = self.project.settings
+        if engine.connected:
+            if not engine.is_device_present():
+                self._stop_intro()
+                engine.mark_lost()
+                self.label_status.setText(
+                    "● Launchpad desconectado — volvé a enchufarlo y se conecta solo"
+                )
+                self.settings_panel.set_midi_devices(list_midi_devices())
+        elif engine.can_connect(s.midi_input or "Launchpad", s.midi_output or None):
+            self.settings_panel.set_midi_devices(list_midi_devices())
+            self._reconnect_midi(interactive=False)
+
+    def _reconnect_midi(self, interactive: bool = True) -> None:
         s = self.project.settings
         try:
             ok = self.midi_engine.connect(
@@ -178,7 +203,8 @@ class MainWindow(QMainWindow):
             self._play_intro()
         else:
             self.label_status.setText("● Sin conexión — abrí Configuración > Ajustes")
-            self.show_settings()
+            if interactive:
+                self.show_settings()
 
     def _apply_model(self, model) -> None:
         """Muestra en pantalla los colores que puede encender el modelo."""
@@ -417,8 +443,16 @@ class MainWindow(QMainWindow):
         if not self._confirm_discard():
             return
         try:
+            # El aviso para la próxima apertura es opcional: si no se puede
+            # guardar, se actualiza igual
+            log = updater.record_pending(str(dialog.target_version), Path(installed),
+                                         Path(new_app))
+        except Exception as e:
+            log = None
+            logging.getLogger(__name__).warning("No se pudo guardar el aviso: %s", e)
+        try:
             updater.launch_replacer(
-                Path(new_app), Path(installed), work_dir=dialog.work_dir
+                Path(new_app), Path(installed), work_dir=dialog.work_dir, log_path=log
             )
         except Exception as e:
             QMessageBox.critical(self, "Actualización", f"No se pudo instalar:\n{e}")
@@ -427,6 +461,31 @@ class MainWindow(QMainWindow):
         dialog.reject()
         self._dirty = False  # ya se guardó o se descartó en _confirm_discard
         self.close()
+
+    def check_previous_update(self) -> None:
+        """Al abrir: si se acaba de actualizar, confirma que funcionó o
+        explica qué pasó (antes, si fallaba, volvía a abrir la versión vieja
+        sin avisar)."""
+        result = updater.take_update_result(__version__, updater.installed_app_path())
+        if result is None:
+            return
+        if result.ok:
+            QMessageBox.information(self, "Actualización",
+                                    f"Listo: se actualizó a la versión {__version__}.")
+            return
+        text = (f"No se pudo instalar la versión {result.version}; "
+                f"sigue abierta la {__version__}.\n\n")
+        if result.error:
+            text += f"Motivo: {result.error}\n\n"
+        text += ("Suele pasar cuando un antivirus (por ejemplo AVG o Avast) "
+                 "bloquea el archivo nuevo mientras lo analiza. Podés esperar "
+                 "unos minutos y volver a probar desde Ayuda → Comprobar "
+                 "actualizaciones, o agregar la carpeta de la app a las "
+                 "excepciones del antivirus.")
+        if result.new_app is not None:
+            text += ("\n\nTambién podés reemplazarla a mano: la versión nueva "
+                     f"quedó descargada en\n{result.new_app}")
+        QMessageBox.warning(self, "Actualización", text)
 
     # ── Archivo ─────────────────────────────────────────────────────────
 

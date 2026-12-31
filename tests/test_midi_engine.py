@@ -137,3 +137,45 @@ def test_update_bank_leds_turns_off_unused_scene_buttons():
     for cc in range(106, 112):
         assert [0xB0, cc, 0] in sent
     assert [0xB1, 104, 3] in sent  # banco activo titila
+
+
+def test_find_port_matches_same_device_with_another_number():
+    from engine.midi_engine import _find_port
+    # Windows renumera el puerto al reenchufar
+    assert _find_port(["Microsoft GS", "Launchpad Mini 1"], "Launchpad Mini 0") == 1
+    assert _find_port(["Launchpad Mini:Launchpad Mini MIDI 1 24:0"],
+                      "Launchpad Mini:Launchpad Mini MIDI 1 20:0") == 0
+    assert _find_port(["Launchpad MK2 0"], "Launchpad Mini 0") is None
+
+
+def test_unplug_is_detected_and_ports_closed_without_sending():
+    engine = MidiEngine()
+    engine._midi_in.get_ports.return_value = ["Launchpad Mini 0"]
+    engine._midi_out.get_ports.return_value = ["Launchpad Mini 0"]
+    engine._midi_in.get_message.return_value = None
+    assert engine.connect("Launchpad Mini 0")
+    assert engine.is_device_present()
+    engine._midi_in.get_ports.return_value = []          # desenchufado
+    assert not engine.is_device_present()
+    engine._midi_out.send_message.reset_mock()
+    engine._midi_out.close_port.side_effect = RuntimeError("device gone")
+    engine.mark_lost()                                   # no debe lanzar
+    assert not engine.connected
+    engine._midi_out.send_message.assert_not_called()
+
+
+def test_replug_with_new_number_reconnects():
+    engine = MidiEngine()
+    engine._midi_in.get_ports.return_value = ["Launchpad Mini 1"]
+    engine._midi_out.get_ports.return_value = ["Launchpad Mini 1"]
+    engine._midi_in.get_message.return_value = None
+    assert engine.can_connect("Launchpad Mini 0")
+    assert engine.connect("Launchpad Mini 0")
+    assert engine.device_name == "Launchpad Mini 1"
+
+
+def test_can_connect_false_without_launchpad():
+    engine = MidiEngine()
+    engine._midi_in.get_ports.return_value = ["Microsoft GS Wavetable Synth 0"]
+    engine._midi_out.get_ports.return_value = ["Microsoft GS Wavetable Synth 0"]
+    assert not engine.can_connect("Launchpad Mini 0")

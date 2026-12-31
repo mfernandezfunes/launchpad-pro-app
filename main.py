@@ -1,7 +1,7 @@
 import sys
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
-from PyQt6.QtCore import QByteArray
+from PyQt6.QtCore import QByteArray, QTimer
 from engine.midi_engine import MidiEngine
 from engine.audio_engine import AudioEngine
 from models.project import Project
@@ -42,6 +42,7 @@ def main() -> None:
         audio_engine=audio_engine,
     )
     window.show()
+    QTimer.singleShot(500, window.check_previous_update)
 
     def on_new_connection():
         conn = server.nextPendingConnection()

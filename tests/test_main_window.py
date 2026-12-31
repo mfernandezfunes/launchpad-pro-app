@@ -1,3 +1,4 @@
+from pathlib import Path
 import pytest
 from unittest.mock import MagicMock, patch
 from models.project import Project, Bank
@@ -10,6 +11,8 @@ def window(qapp):
     midi_engine.connected = False
     midi_engine.device_name = "Sin conexión"
     midi_engine.connect.return_value = False
+    midi_engine.can_connect.return_value = False   # sin Launchpad enchufado
+    midi_engine.is_device_present.return_value = True
     audio_engine = MagicMock()
     project = Project.new()
     with patch("ui.main_window.list_midi_devices", return_value=[]), \
@@ -87,10 +90,15 @@ def test_help_menu_has_check_updates(window):
 
 def test_install_update_launches_replacer_and_closes(window):
     dialog = MagicMock()
+    dialog.target_version = "9.9.9"
     with patch("ui.main_window.updater.launch_replacer") as launch, \
+         patch("ui.main_window.updater.record_pending", return_value=Path("/tmp/u.log")) as rec, \
          patch.object(window, "close") as close:
         window._install_update(dialog, "/tmp/new.app", "/Apps/Launchpad Sampler.app")
     launch.assert_called_once()
+    rec.assert_called_once()
+    assert rec.call_args[0][0] == "9.9.9"
+    assert launch.call_args.kwargs["log_path"] == Path("/tmp/u.log")
     dialog.mark_installing.assert_called_once()
     close.assert_called_once()
 
@@ -286,3 +294,67 @@ def test_pad_dialog_saves_into_the_bank_it_was_opened_for(window):
         window.on_physical_pad(11)
     assert window.project.banks[0].pads[11].audio_file == "/a.wav"
     assert 11 not in window.project.banks[1].pads
+
+
+
+def test_unplugging_launchpad_is_detected(window):
+    window.midi_engine.connected = True
+    window.midi_engine.is_device_present.return_value = False
+    with patch("ui.main_window.list_midi_devices", return_value=[]):
+        window._check_midi_connection()
+    window.midi_engine.mark_lost.assert_called_once()
+    assert "desconectado" in window.label_status.text()
+
+
+def test_plugging_launchpad_back_reconnects_without_jumping_to_settings(window):
+    from engine.launchpad_models import MINI
+    window.stack_panel.setCurrentIndex(0)
+    window.midi_engine.connected = False
+    window.midi_engine.can_connect.return_value = True
+    window.midi_engine.connect.return_value = True
+    window.midi_engine.device_name = "Launchpad Mini 1"
+    window.midi_engine.model = MINI
+    with patch("ui.main_window.list_midi_devices", return_value=["Launchpad Mini 1"]):
+        window._check_midi_connection()
+    window.midi_engine.connect.assert_called()
+    assert "Conectado: Launchpad Mini 1" in window.label_status.text()
+    assert window.settings_panel.combo_midi_in.currentText() == "Launchpad Mini 1"
+
+
+def test_failed_automatic_reconnect_does_not_jump_to_settings(window):
+    window.stack_panel.setCurrentIndex(0)
+    window.midi_engine.can_connect.return_value = True
+    window.midi_engine.connect.return_value = False
+    with patch("ui.main_window.list_midi_devices", return_value=["Launchpad Mini 0"]):
+        window._check_midi_connection()
+    assert window.stack_panel.currentIndex() == 0
+
+
+
+def test_failed_update_is_reported_on_start(window, tmp_path):
+    from engine.updater import UpdateResult
+    result = UpdateResult(ok=False, version="9.9.9", new_app=tmp_path / "n.exe",
+                          error="no se pudo reemplazar: acceso denegado")
+    with patch("ui.main_window.updater.take_update_result", return_value=result), \
+         patch("ui.main_window.QMessageBox.warning") as warn:
+        window.check_previous_update()
+    text = warn.call_args[0][2]
+    assert "9.9.9" in text and "acceso denegado" in text and "antivirus" in text
+    assert str(tmp_path / "n.exe") in text
+
+
+def test_successful_update_is_confirmed(window):
+    from engine.updater import UpdateResult
+    result = UpdateResult(ok=True, version="9.9.9", new_app=None, error="")
+    with patch("ui.main_window.updater.take_update_result", return_value=result), \
+         patch("ui.main_window.QMessageBox.information") as info:
+        window.check_previous_update()
+    info.assert_called_once()
+
+
+def test_no_update_no_message(window):
+    with patch("ui.main_window.updater.take_update_result", return_value=None), \
+         patch("ui.main_window.QMessageBox.information") as info, \
+         patch("ui.main_window.QMessageBox.warning") as warn:
+        window.check_previous_update()
+    info.assert_not_called(); warn.assert_not_called()

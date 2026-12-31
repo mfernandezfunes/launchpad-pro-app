@@ -388,6 +388,8 @@ def build_replace_script(
     pids: list[int],
     platform: str = sys.platform,
     work_dir: Optional[Path] = None,
+    log_path: Optional[Path] = None,
+    retry_seconds: int = 180,
 ) -> tuple[str, str]:
     """Devuelve (contenido, extensión) del script que espera a que la app
     se cierre, reemplaza la instalación (con respaldo y vuelta atrás si
@@ -425,40 +427,68 @@ rm -f -- "$0"
             f"Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue"
             for pid in pids
         )
+        # Si falla, la versión descargada queda en work_dir para copiarla a mano
         cleanup_work = (
-            f"Remove-Item -LiteralPath {q(work_dir)} -Recurse -Force "
+            f"  Remove-Item -LiteralPath {q(work_dir)} -Recurse -Force "
             "-ErrorAction SilentlyContinue\n" if work_dir else ""
         )
+        log = log_path or Path(tempfile.gettempdir()) / "lp-sampler-update.log"
         content = f"""# Reemplazo de Launchpad Sampler (generado por la app)
 $ErrorActionPreference = 'Stop'
 $new = {q(new_app)}
 $dest = {q(installed)}
 $bak = {q(backup)}
+$stage = $dest + '.new'
+$log = {q(log)}
+function Log($msg) {{
+  try {{ Add-Content -LiteralPath $log -Encoding UTF8 -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $msg) }} catch {{}}
+}}
+Log "Actualizando $dest"
 {waits}
 $ok = $false
-# El .exe puede seguir bloqueado unos segundos (lanzador, antivirus)
-for ($i = 0; $i -lt 40 -and -not $ok; $i++) {{
+$last = ''
+# El .exe puede quedar bloqueado un buen rato: el lanzador, o un antivirus
+# que lo analiza (AVG/Avast CyberCapture tarda minutos)
+$deadline = (Get-Date).AddSeconds({int(retry_seconds)})
+while (-not $ok) {{
   try {{
     # Si un intento anterior dejó la app solo en el respaldo, restaurarla
     # antes de nada (nunca borrar el respaldo sin app instalada).
     if (-not (Test-Path -LiteralPath $dest) -and (Test-Path -LiteralPath $bak)) {{
       Move-Item -LiteralPath $bak -Destination $dest -Force
     }}
-    if (Test-Path -LiteralPath $bak) {{ Remove-Item -LiteralPath $bak -Force }}
+    # Copiar (no mover) al lado de la instalación: leer un archivo que el
+    # antivirus está analizando suele estar permitido; moverlo, no.
+    Copy-Item -LiteralPath $new -Destination $stage -Force
+    if (Test-Path -LiteralPath $bak) {{
+      try {{ Remove-Item -LiteralPath $bak -Force }}
+      catch {{ $bak = $dest + '.old-' + (Get-Date).Ticks }}  # respaldo viejo trabado
+    }}
     Move-Item -LiteralPath $dest -Destination $bak -Force
     try {{
-      Move-Item -LiteralPath $new -Destination $dest -Force
+      Move-Item -LiteralPath $stage -Destination $dest -Force
       $ok = $true
     }} catch {{
       Move-Item -LiteralPath $bak -Destination $dest -Force
       throw
     }}
   }} catch {{
-    Start-Sleep -Milliseconds 500
+    if ($_.Exception.Message -ne $last) {{
+      $last = $_.Exception.Message
+      Log "Reintentando: $last"
+    }}
+    if ((Get-Date) -ge $deadline) {{ break }}
+    Start-Sleep -Milliseconds 1000
   }}
 }}
-if ($ok) {{ Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue }}
-{cleanup_work}Start-Process -FilePath $dest
+if ($ok) {{
+  Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue
+  Log 'Reemplazo terminado'
+{cleanup_work}}} else {{
+  Remove-Item -LiteralPath $stage -Force -ErrorAction SilentlyContinue
+  Log "ERROR: no se pudo reemplazar: $last"
+}}
+try {{ Start-Process -FilePath $dest }} catch {{ Log "ERROR: no se pudo abrir la app: $($_.Exception.Message)" }}
 Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 """
         return content, ".ps1"
@@ -472,16 +502,87 @@ _CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 _CREATE_NO_WINDOW = 0x08000000
 
 
+def state_dir() -> Path:
+    """Carpeta fija (no se borra al terminar) para el registro y el aviso de
+    la última actualización."""
+    return Path(tempfile.gettempdir()) / "lp-sampler-state"
+
+
+PENDING_FILE = "pending-update.json"
+LOG_FILE = "update.log"
+
+
+@dataclass
+class UpdateResult:
+    """Cómo terminó la última actualización (se revisa al volver a abrir)."""
+    ok: bool
+    version: str                 # la versión que se quiso instalar
+    new_app: Optional[Path]      # la versión descargada, si quedó (al fallar)
+    error: str                   # último error del registro, si hubo
+
+
+def record_pending(version: str, installed: Path, new_app: Path,
+                   base: Optional[Path] = None) -> Path:
+    """Guarda qué se está instalando, para avisar al volver a abrir si el
+    reemplazo no funcionó. Devuelve la ruta del registro del script."""
+    base = base or state_dir()
+    base.mkdir(parents=True, exist_ok=True)
+    log = base / LOG_FILE
+    log.unlink(missing_ok=True)
+    (base / PENDING_FILE).write_text(json.dumps({
+        "version": version, "installed": str(installed), "new_app": str(new_app),
+    }), encoding="utf-8")
+    return log
+
+
+def take_update_result(current_version: str, installed: Optional[Path],
+                       base: Optional[Path] = None) -> Optional[UpdateResult]:
+    """Si hubo una actualización pendiente para esta instalación, dice cómo
+    terminó (y olvida el aviso). None si no había ninguna."""
+    base = base or state_dir()
+    pending = base / PENDING_FILE
+    try:
+        data = json.loads(pending.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    finally:
+        pending.unlink(missing_ok=True)
+    if installed is None or not isinstance(data, dict):
+        return None
+    try:
+        same = Path(data.get("installed", "")).resolve() == installed.resolve()
+    except OSError:
+        same = False
+    if not same:
+        return None
+    version = str(data.get("version", ""))
+    ok = parse_version(current_version) >= parse_version(version)
+    error = ""
+    try:
+        lines = (base / LOG_FILE).read_text(encoding="utf-8-sig").splitlines()
+        errors = [l.split("ERROR: ", 1)[1] for l in lines if "ERROR: " in l]
+        retries = [l.split("Reintentando: ", 1)[1] for l in lines if "Reintentando: " in l]
+        error = (errors or retries or [""])[-1].strip()
+    except OSError:
+        pass
+    new_app = Path(data["new_app"]) if data.get("new_app") else None
+    if ok or (new_app is not None and not new_app.exists()):
+        new_app = None
+    return UpdateResult(ok=ok, version=version, new_app=new_app, error=error)
+
+
 def launch_replacer(
     new_app: Path,
     installed: Path,
     platform: str = sys.platform,
     work_dir: Optional[Path] = None,
+    log_path: Optional[Path] = None,
 ) -> None:
     """Lanza el script de reemplazo en segundo plano. Después de llamarla,
     la app debe cerrarse."""
     content, ext = build_replace_script(
-        new_app, installed, processes_to_wait(), platform, work_dir
+        new_app, installed, processes_to_wait(), platform, work_dir,
+        log_path=log_path,
     )
     fd, script_path = tempfile.mkstemp(prefix="lp-sampler-update-", suffix=ext)
     # utf-8-sig: Windows PowerShell 5.1 lee como ANSI los .ps1 sin BOM y
