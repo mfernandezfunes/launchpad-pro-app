@@ -231,3 +231,58 @@ def test_pad_press_cuts_intro(window):
     window.on_physical_pad(11)
     assert window._intro is None
     window.midi_engine.update_bank_leds.assert_called_once()
+
+
+def test_assignment_mode_opens_a_single_dialog(window):
+    """Las pulsaciones llegan mientras la ventana espera: no se acumulan."""
+    from ui import main_window as mw
+    opened = []
+
+    class FakeDialog:
+        def __init__(self, **kwargs):
+            opened.append(self)
+            self.raised = 0
+
+        def exec(self):
+            # Mientras está abierta se vuelve a tocar el mismo pad y otro
+            window.on_physical_pad(11)
+            window.on_physical_pad(12)
+            return False
+
+        def raise_(self):
+            self.raised += 1
+
+        def activateWindow(self):
+            pass
+
+    window.assignment_mode_active = True
+    with patch.object(mw, "PadConfigDialog", FakeDialog):
+        window.on_physical_pad(11)
+        assert len(opened) == 1
+        assert opened[0].raised == 2
+        assert window._pad_dialog is None
+        window.on_physical_pad(11)  # ya cerrada: se puede abrir de nuevo
+        assert len(opened) == 2
+
+
+def test_pad_dialog_saves_into_the_bank_it_was_opened_for(window):
+    from ui import main_window as mw
+    from models.project import Bank, PadConfig
+    window.project.banks.append(Bank(name="Banco 2"))
+
+    class FakeDialog:
+        def __init__(self, **kwargs):
+            pass
+
+        def exec(self):
+            window.on_bank_changed(1)  # botón 2 del Launchpad con la ventana abierta
+            return True
+
+        def get_config(self):
+            return PadConfig(audio_file="/a.wav", color=21)
+
+    window.assignment_mode_active = True
+    with patch.object(mw, "PadConfigDialog", FakeDialog):
+        window.on_physical_pad(11)
+    assert window.project.banks[0].pads[11].audio_file == "/a.wav"
+    assert 11 not in window.project.banks[1].pads
