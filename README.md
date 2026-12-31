@@ -61,6 +61,7 @@ Si un sistema no compila (por ejemplo, GitHub no consigue un runner de macOS), e
 
 ### v1.6.2
 
+- Fix (Windows): la actualización automática a veces no reemplazaba la app (por ejemplo en el escritorio) y volvía a abrir la versión vieja sin avisar. Ahora espera hasta 3 minutos si el archivo está bloqueado (un antivirus como AVG lo analiza), copia la versión nueva al lado de la instalación antes de cambiarla, no se traba con un respaldo viejo y deja un registro. Al volver a abrirse, la app confirma la actualización o explica por qué no se pudo y dónde quedó la versión descargada para reemplazarla a mano
 - Fix: si se desenchufaba el Launchpad y se volvía a enchufar, la app no lo detectaba. Ahora revisa cada 2 segundos: muestra "Launchpad desconectado" y se reconecta sola al enchufarlo (con la animación), aunque Windows le cambie el número al puerto ("Launchpad Mini 0" → "Launchpad Mini 1"). Las listas de Ajustes se actualizan solas
 
 ### v1.6.1

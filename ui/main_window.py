@@ -1,4 +1,5 @@
 from __future__ import annotations
+import logging
 import os
 from pathlib import Path
 from typing import Optional
@@ -20,6 +21,7 @@ from ui.startup_animation import StartupAnimation
 from ui.about_dialog import AboutDialog
 from ui.update_dialog import UpdateDialog
 from engine import updater
+from config.version import __version__
 from ui.color_palette import LP_COLORS
 import sounddevice as sd
 
@@ -441,8 +443,16 @@ class MainWindow(QMainWindow):
         if not self._confirm_discard():
             return
         try:
+            # El aviso para la próxima apertura es opcional: si no se puede
+            # guardar, se actualiza igual
+            log = updater.record_pending(str(dialog.target_version), Path(installed),
+                                         Path(new_app))
+        except Exception as e:
+            log = None
+            logging.getLogger(__name__).warning("No se pudo guardar el aviso: %s", e)
+        try:
             updater.launch_replacer(
-                Path(new_app), Path(installed), work_dir=dialog.work_dir
+                Path(new_app), Path(installed), work_dir=dialog.work_dir, log_path=log
             )
         except Exception as e:
             QMessageBox.critical(self, "Actualización", f"No se pudo instalar:\n{e}")
@@ -451,6 +461,31 @@ class MainWindow(QMainWindow):
         dialog.reject()
         self._dirty = False  # ya se guardó o se descartó en _confirm_discard
         self.close()
+
+    def check_previous_update(self) -> None:
+        """Al abrir: si se acaba de actualizar, confirma que funcionó o
+        explica qué pasó (antes, si fallaba, volvía a abrir la versión vieja
+        sin avisar)."""
+        result = updater.take_update_result(__version__, updater.installed_app_path())
+        if result is None:
+            return
+        if result.ok:
+            QMessageBox.information(self, "Actualización",
+                                    f"Listo: se actualizó a la versión {__version__}.")
+            return
+        text = (f"No se pudo instalar la versión {result.version}; "
+                f"sigue abierta la {__version__}.\n\n")
+        if result.error:
+            text += f"Motivo: {result.error}\n\n"
+        text += ("Suele pasar cuando un antivirus (por ejemplo AVG o Avast) "
+                 "bloquea el archivo nuevo mientras lo analiza. Podés esperar "
+                 "unos minutos y volver a probar desde Ayuda → Comprobar "
+                 "actualizaciones, o agregar la carpeta de la app a las "
+                 "excepciones del antivirus.")
+        if result.new_app is not None:
+            text += ("\n\nTambién podés reemplazarla a mano: la versión nueva "
+                     f"quedó descargada en\n{result.new_app}")
+        QMessageBox.warning(self, "Actualización", text)
 
     # ── Archivo ─────────────────────────────────────────────────────────
 

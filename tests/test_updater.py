@@ -275,7 +275,7 @@ def _is(path: Path, label: str, marker: Path) -> bool:
     return label in path.read_text()
 
 
-def _run_windows_script(tmp_path, make_new=True):
+def _run_windows_script(tmp_path, make_new=True, stale_backup=False):
     """Ejecuta el script .ps1 real sobre una instalación simulada con
     rutas con espacios, acentos y apóstrofo."""
     marker = tmp_path / "lanzada.txt"
@@ -288,10 +288,17 @@ def _run_windows_script(tmp_path, make_new=True):
     if make_new:
         new_app.parent.mkdir(parents=True)
         _fake_app(new_app, "nueva", marker)
+    if stale_backup:
+        # Un respaldo de una actualización anterior que no se puede borrar
+        # (Remove-Item sin -Recurse falla con una carpeta no vacía)
+        stale = installed.with_name(installed.name + ".old")
+        stale.mkdir()
+        (stale / "trabado").write_text("x")
     proc = subprocess.Popen([sys.executable, "-c", "pass"])
     proc.wait()
     content, ext = updater.build_replace_script(
-        new_app, installed, [proc.pid], "win32", work_dir=work
+        new_app, installed, [proc.pid], "win32", work_dir=work,
+        log_path=tmp_path / "update.log", retry_seconds=30 if make_new else 2,
     )
     script = tmp_path / f"reemplazo{ext}"
     script.write_text(content, encoding="utf-8-sig")
@@ -323,9 +330,13 @@ def test_windows_script_replaces_exe_and_relaunches(tmp_path):
 @pytest.mark.skipif(not PWSH, reason="requiere PowerShell")
 def test_windows_script_keeps_old_app_if_replace_fails(tmp_path):
     # Sin app nueva: cada intento falla; la vieja tiene que quedar intacta
-    installed, *_, marker = _run_windows_script(tmp_path, make_new=False)
+    installed, new_app, work, script, marker = _run_windows_script(tmp_path, make_new=False)
     assert _is(installed, "vieja", marker)
     assert not installed.with_name(installed.name + ".old").exists()
+    assert not installed.with_name(installed.name + ".new").exists()
+    assert work.exists() or not new_app.exists()  # no borra lo descargado
+    log = (tmp_path / "update.log").read_text(encoding="utf-8-sig")
+    assert "ERROR: no se pudo reemplazar" in log
     if not ON_WINDOWS:
         assert marker.read_text().strip() == "vieja"
 
@@ -405,3 +416,54 @@ def test_translocation_original_off_mac_is_none(tmp_path):
     if sys.platform == "darwin":
         pytest.skip("solo fuera de macOS")
     assert updater.translocation_original(tmp_path / "X.app") is None
+
+
+
+@pytest.mark.skipif(not PWSH, reason="requiere PowerShell")
+def test_windows_script_survives_stale_backup(tmp_path):
+    installed, new_app, work, script, marker = _run_windows_script(
+        tmp_path, stale_backup=True)
+    assert _is(installed, "nueva", marker)
+    leftovers = [p.name for p in installed.parent.iterdir()
+                 if p.name.startswith(installed.name + ".old-")]
+    assert leftovers == []
+    assert "Reemplazo terminado" in (tmp_path / "update.log").read_text(encoding="utf-8-sig")
+
+
+def _pending(tmp_path, installed, new_app):
+    state = tmp_path / "estado"
+    log = updater.record_pending("1.6.2", installed, new_app, base=state)
+    return state, log
+
+
+def test_update_result_ok_when_version_is_new(tmp_path):
+    installed = tmp_path / "X.exe"
+    installed.write_text("")
+    state, _ = _pending(tmp_path, installed, tmp_path / "nueva.exe")
+    result = updater.take_update_result("1.6.2", installed, base=state)
+    assert result.ok and result.version == "1.6.2"
+    assert updater.take_update_result("1.6.2", installed, base=state) is None  # una sola vez
+
+
+def test_update_result_reports_failure_with_reason_and_download(tmp_path):
+    installed = tmp_path / "X.exe"
+    installed.write_text("")
+    new_app = tmp_path / "trabajo" / "X.exe"
+    new_app.parent.mkdir()
+    new_app.write_text("")
+    state, log = _pending(tmp_path, installed, new_app)
+    log.write_text(
+        "2026-12-31 10:00:00 Reintentando: El proceso no tiene acceso al archivo\n"
+        "2026-12-31 10:03:00 ERROR: no se pudo reemplazar: El proceso no tiene acceso al archivo\n",
+        encoding="utf-8-sig")
+    result = updater.take_update_result("1.6.1", installed, base=state)
+    assert not result.ok
+    assert result.error == "no se pudo reemplazar: El proceso no tiene acceso al archivo"
+    assert result.new_app == new_app
+
+
+def test_update_result_ignores_other_installation(tmp_path):
+    installed = tmp_path / "X.exe"
+    state, _ = _pending(tmp_path, installed, tmp_path / "n.exe")
+    assert updater.take_update_result("1.0.0", tmp_path / "otra.exe", base=state) is None
+    assert updater.take_update_result("1.0.0", installed, base=tmp_path / "nada") is None

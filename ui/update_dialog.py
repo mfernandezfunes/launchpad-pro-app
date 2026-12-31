@@ -216,6 +216,10 @@ class UpdateDialog(QDialog):
         self.install_requested.emit(self._new_app, str(self._installed))
 
     @property
+    def target_version(self) -> str:
+        return self._info.version if self._info else ""
+
+    @property
     def work_dir(self) -> Optional[Path]:
         return self._work_dir
 
